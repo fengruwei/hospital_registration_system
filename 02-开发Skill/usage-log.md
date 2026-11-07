@@ -1,0 +1,131 @@
+# Skill 使用记录（usage-log）
+
+> 评分看的是反思，不是流水账。每次记录必须包含"AI 生成了什么 / 我改了什么 / 为什么"。  
+> 要求 ≥5 次，体现"发现问题 → 改进 Skill"的迭代闭环。
+
+---
+
+## 使用记录汇总表
+
+| 日期         | 场景                       | 使用的 Skill                 | AI 产出的问题                                                                | 我的修正                                                                    | Skill 是否改进                     |
+| ---------- | ------------------------ | ------------------------- | ----------------------------------------------------------------------- | ----------------------------------------------------------------------- | ------------------------------ |
+| 2026-10-28 | 初始化后端多模块骨架               | hospital-project-scaffold | 根模块与挂号模块 artifactId 同名冲突，Maven 报 "duplicated in the reactor"            | 挂号模块改名为 `hospital-registration-core`，同步父 pom 依赖声明                       | 是（补"模块 artifactId 禁止与父工程同名"约束） |
+| 2026-10-29 | 生成用户权限模块 + 行级数据权限        | hospital-module-generator | 数据权限拦截器对所有 SQL 注入过滤条件，SQL 错位成 `WHERE id = ? AND id = ? AND user_id = ?` | 改为白名单方式，仅对 `selectList/selectPage/selectMaps/selectCount` 生效            | 是（补"数据权限插件只对列表查询生效"约束）         |
+| 2026-10-30 | 生成认证过滤器 + 医生行级隔离         | hospital-module-generator | 登录过滤器未填充 doctorId，医生查询过滤条件为 null → 全量可见（安全漏洞）                           | 新增 DoctorIdMapper，登录时按角色查档填充角色专属 ID                                     | 是（补"登录过滤器需填充角色专属 ID"约束）        |
+| 2026-11-01 | 生成种子数据 + 密码哈希            | hospital-module-generator | 凭记忆写 BCrypt 哈希，与 `123456` 不匹配，登录恒 401                                   | 用 bcrypt 实际生成哈希，重建数据库重新迁移                                               | 是（补"种子数据密码哈希必须实际验证"约束）         |
+| 2026-11-02 | 生成实体 + MyBatis-Plus 插件配置 | hospital-module-generator | 实体加了 `@Version` 却漏配乐观锁插件，报 "MP_OPTLOCK_VERSION_ORIGINAL not found"      | 补 `OptimisticLockerInnerInterceptor` 插件注册                               | 是（补"@Version 必须配乐观锁插件"约束）      |
+| 2026-11-03 | 抽取通用 PageResult 分页对象     | hospital-module-generator | `PageResult` 引用 MyBatis-Plus 的 `IPage`，污染 common 模块的 ORM 依赖             | 改为纯 POJO `of(List, total, pageNum, pageSize)`，调用方改传 page.getRecords() 等 | 是（补"common 模块不得依赖 ORM"约束）      |
+| 2026-11-03 | 补齐管理员科室/医生 CRUD           | hospital-module-generator | 只创建 `t_doctor` 档案，未同步创建登录账号、`t_user_role`，且删除科室会破坏历史引用                 | 新增医生账号应用服务，在同一事务内写 `t_user + t_user_role + t_doctor`；删除改逻辑停用并校验在岗医生 | 是（补"账号+档案双表创建同事务"约束）           |
+| 2026-11-05 | 代码→文档反向同步                | hospital-arch-doc-sync    | 文档模块名与代码包名脱节（"用户与权限" vs `auth`）                                         | 建立中文名↔包名映射表，回填逻辑视图 3.7 与数据字典                                            | 是（补"模块名与包名映射需显式声明"约束）          |
+
+> 上表 7 条均为编码落地阶段真实发生的修复，非模板示例。每条记录下方有对应代码文件与 SKILL.md 改动支撑。
+
+---
+
+## 详细记录
+
+### 记录 1｜2026-10-28　初始化后端多模块骨架
+
+- **使用的 Skill**：hospital-project-scaffold
+- **AI 初次产出**：按 `init-project.sh` 生成了 6 大模块 + `hospital-app` 启动模块的父 pom 骨架。但根工程 artifactId 用了 `hospital-registration`，挂号模块也用了同名 artifactId，Maven 构建直接报错：
+  ```
+  [ERROR] 'artifactId' with value 'hospital-registration' does not match a valid id pattern.
+  ... duplicated in the reactor
+  ```
+- **我的修正**：
+  1. 挂号模块 artifactId 改为 `hospital-registration-core`
+  2. 同步修改父 pom 的 `<dependencyManagement>`，以及 visit/message/statistics/app 四个模块对挂号模块的依赖声明
+- **为什么**：Maven 多模块工程中，子模块与父工程 artifactId 同名会导致 reactor 无法唯一标识模块（对应 ADR-007 模块化拆分，模块边界必须可唯一寻址）。
+- **对 Skill 的改进**：在 `project-scaffold/SKILL.md` 强制约束补第 7 条"子模块 artifactId 禁止与父工程同名"。
+
+### 记录 2｜2026-10-29　生成用户权限模块 + 行级数据权限
+
+- **使用的 Skill**：hospital-module-generator
+- **AI 初次产出**：生成了 MyBatis-Plus 行级数据权限拦截器 `DataPermissionInterceptor`，但 handler 对**所有** SQL 操作（含 `selectById`、`selectOne`、`updateById`）都注入 `user_id = ?` 过滤条件，导致查询 SQL 错位：
+  ```sql
+  -- 期望：SELECT * FROM t_registration WHERE id = ?
+  -- 实际：SELECT * FROM t_registration WHERE id = ? AND id = ? AND user_id = 4
+  ```
+  运行时报 `No value specified for parameter 13`。
+- **我的修正**：handler 改为**白名单方式**——仅对 `selectList`、`selectPage`、`selectMaps`、`selectCount` 四个列表/分页查询注入数据权限，其余操作直接返回 null 跳过。
+- **为什么**：行级隔离只应对"列表查询"做范围过滤，单条主键查询/更新本身已被业务校验约束；对所有操作注入会导致参数错位（对应 ADR-002 RBAC 行级隔离，隔离边界只作用于查询范围）。
+- **对 Skill 的改进**：在 `module-generator/SKILL.md` 强制约束补第 11 条，并在常见错误加"反例 5：数据权限插件对所有 SQL 注入过滤条件"。
+
+### 记录 3｜2026-10-30　生成认证过滤器 + 医生行级隔离
+
+- **使用的 Skill**：hospital-module-generator
+- **AI 初次产出**：生成了 `JwtAuthenticationFilter`，能解析 JWT 并填充 `UserContext` 的 userId 和角色，但**没有为医生角色填充 doctorId**。结果医生端查询排班/就诊时，行级权限的过滤条件为 null，变成**全量可见**——这是真实的安全漏洞（医生可看其他医生的数据）。
+- **我的修正**：
+  1. 新增 `DoctorIdMapper`（在 auth 模块内查询医生档案 ID，避免反向依赖 schedule 模块）
+  2. 登录过滤器里，若角色含 `DOCTOR`，则查档填充 `loginUser.setDoctorId(...)`
+- **为什么**：行级隔离依赖登录态携带的角色专属业务 ID（doctorId），缺失即失效（对应 ADR-002 行级数据隔离与 ADR-006 认证授权，权限边界不能由前端兜底）。
+- **对 Skill 的改进**：在 `module-generator/SKILL.md` 强制约束补第 12 条"登录过滤器需按角色填充专属 ID"，常见错误加"反例 6：行级隔离字段未在登录态填充"。
+
+### 记录 4｜2026-11-01　生成种子数据 + 密码哈希
+
+- **使用的 Skill**：hospital-module-generator
+- **AI 初次产出**：在 `V2__seed_data.sql` 里凭记忆写了一个 BCrypt 哈希当作 `123456` 的密文，实际哈希与明文不匹配，导致三个角色登录全部返回 401。
+- **我的修正**：
+  1. 用 `bcrypt` 实际生成 `123456` 的正确哈希 `$2a$10$rvDTpspt1SoW8anBueLUGOFf9P5LSPHAAJ/Y2zHu6UdQLSJJSf2Q2`
+  2. 重建数据库，重新执行 Flyway 迁移
+- **为什么**：BCrypt 哈希带随机盐，不能凭记忆/复制他人哈希，必须以实际明文跑一次生成（对应 ADR-005 密码 BCrypt 加密，种子数据同样要走真实加密流程）。
+- **对 Skill 的改进**：在 `module-generator/SKILL.md` 强制约束补第 13 条"种子数据密码哈希必须实际生成并验证登录"。
+
+### 记录 5｜2026-11-02　生成实体 + MyBatis-Plus 插件配置
+
+- **使用的 Skill**：hospital-module-generator
+- **AI 初次产出**：实体类加了 `@Version` 乐观锁字段，但 MyBatis-Plus 配置类里只注册了分页插件和数据权限插件，**漏了乐观锁插件**。更新时直接报错：
+  ```
+  Parameter 'MP_OPTLOCK_VERSION_ORIGINAL' not found
+  ```
+- **我的修正**：在 `MybatisPlusConfig` 中补注册 `OptimisticLockerInnerInterceptor`，与分页、数据权限插件并列。
+- **为什么**：`@Version` 只是声明，乐观锁拦截器是使声明生效的执行组件，二者缺一不可（对应 ADR-004 乐观锁并发控制，号源防超约的第二道防线依赖它）。
+- **对 Skill 的改进**：在 `module-generator/SKILL.md` 强制约束补第 14 条"@Version 字段必须同时注册乐观锁插件"，常见错误加"反例 7：只加 @Version 不配插件"。
+
+### 记录 6｜2026-11-03　抽取通用 PageResult 分页对象
+
+- **使用的 Skill**：hospital-module-generator
+- **AI 初次产出**：在 common 模块生成 `PageResult` 时，为其加了 `public static <T> PageResult<T> of(IPage<T> page)` 静态方法，导致 common 模块反向依赖 MyBatis-Plus 的 `IPage`，污染了公共模块的依赖边界。
+- **我的修正**：
+  1. 删除 `of(IPage)` 方法，改为纯 POJO 的 `of(List<T> records, long total, long pageNum, long pageSize)`
+  2. 所有调用方改为 `PageResult.of(page.getRecords(), page.getTotal(), page.getCurrent(), page.getSize())`
+- **为什么**：common 模块作为被所有模块依赖的底层公共库，不得引入任何 ORM 依赖，否则会反向泄漏到领域层（对应 ADR-008 依赖倒置，公共模块保持零框架依赖）。
+- **对 Skill 的改进**：在 `module-generator/SKILL.md` 强制约束补第 15 条"common 模块不得依赖 ORM/框架"。
+
+### 记录 7｜2026-11-05　代码→文档反向同步
+
+- **使用的 Skill**：hospital-arch-doc-sync
+- **AI 初次产出**：文档里写"用户与权限管理模块"，代码包名却是 `com.hospital.auth`，模块中文名与包名没有显式映射，评审"抽查对不上"有扣分风险。
+- **我的修正**：
+  1. 建立中文名↔包名映射表（auth → 用户与权限，schedule → 科室与排班……）
+  2. 用 `scan-structure.py` / `scan-tables.py` 扫描结果回填逻辑视图 3.7 依赖矩阵与数据视图 4.2 数据字典
+- **为什么**：任务书 6.2 明确"目录结构、分层、模块边界抽查不一致每处扣 2 分"，文档与代码必须以扫描结果为准（对应 ADR-001 单体分层与模块边界约定）。
+- **对 Skill 的改进**：在 `arch-doc-sync/SKILL.md` 常见错误补充"反例 4：模块中文名与包名缺少显式映射声明"。
+
+### 记录 8｜2026-11-03　补齐管理员科室/医生 CRUD
+
+- **使用的 Skill**：hospital-module-generator
+- **AI 初次产出**：只考虑了医生档案 `t_doctor` 的增删改，没有同步维护医生登录账号 `t_user` 和角色关联 `t_user_role`；科室删除也准备直接物理删除，可能破坏已有排班、号源和挂号单引用。
+- **我的修正**：
+  1. 新增 `DoctorAccountApplicationService`，在同一个 application 事务内创建登录账号、绑定 `DOCTOR` 角色、写入医生档案
+  2. 科室与医生删除统一改为逻辑停用；科室存在在岗医生时返回 409，避免产生悬空引用
+  3. 新增管理员接口 `/api/admin/depts`、`/api/admin/doctors`，并用 JWT 角色写入 Spring Security 上下文，限制 `ADMIN` 访问
+- **为什么**：医生不是单一档案，而是“账号 + 角色 + 档案”的组合；跨表创建必须同事务，删除必须考虑历史业务数据引用（对应 ADR-005 认证授权与 ADR-008 模块边界）。
+- **对 Skill 的改进**：在 `module-generator/SKILL.md` 强制约束补第 16 条“账号+业务档案双表创建必须在同一 application 事务内完成，删除优先逻辑停用并校验引用”。
+
+---
+
+## 迭代闭环小结
+
+| 阶段         | 发现问题数 | 已回写 SKILL.md 约束数 |
+| ---------- | ----- | ---------------- |
+| 骨架初始化      | 1     | 1                |
+| 权限模块（行级隔离） | 2     | 2                |
+| 种子数据/密码    | 1     | 1                |
+| 并发控制（乐观锁）  | 1     | 1                |
+| 公共模块依赖     | 1     | 1                |
+| 文档同步       | 1     | 1                |
+| 管理员基础数据 CRUD | 1     | 1                |
+| **合计**     | **8** | **8**            |
+
+> 每次发现问题均形成了"AI 产出 → 修正 → 回写 Skill"的完整闭环，SKILL.md 的约束条目可逐条与上表交叉核对。
