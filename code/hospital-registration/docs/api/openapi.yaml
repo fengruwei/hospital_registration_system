@@ -1,0 +1,332 @@
+openapi: 3.0.3
+info:
+  title: 医院挂号管理系统 - 管理员基础数据接口
+  version: 1.0.0
+  description: 科室与医生维护接口契约（管理员 RBAC 保护）。
+servers:
+  - url: http://localhost:8080
+security:
+  - bearerAuth: []
+paths:
+  /api/admin/depts:
+    get:
+      tags: [管理员基础数据]
+      summary: 查询全部科室
+      parameters:
+        - in: query
+          name: keyword
+          schema:
+            type: string
+          description: 科室名称或编码关键字
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeptListResult'
+    post:
+      tags: [管理员基础数据]
+      summary: 新增科室
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeptCommand'
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LongResult'
+  /api/admin/depts/{id}:
+    put:
+      tags: [管理员基础数据]
+      summary: 修改科室
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeptCommand'
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VoidResult'
+    delete:
+      tags: [管理员基础数据]
+      summary: 停用科室（逻辑删除）
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VoidResult'
+  /api/admin/doctors:
+    get:
+      tags: [管理员基础数据]
+      summary: 查询全部医生
+      parameters:
+        - in: query
+          name: deptId
+          schema:
+            type: integer
+            format: int64
+        - in: query
+          name: keyword
+          schema:
+            type: string
+          description: 登录账号或医生姓名关键字
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DoctorListResult'
+    post:
+      tags: [管理员基础数据]
+      summary: 新增医生并创建登录账号
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DoctorCreateCommand'
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LongResult'
+  /api/admin/doctors/{id}:
+    put:
+      tags: [管理员基础数据]
+      summary: 修改医生与登录账号
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DoctorUpdateCommand'
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VoidResult'
+    delete:
+      tags: [管理员基础数据]
+      summary: 停用医生并禁用登录账号
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VoidResult'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    PathId:
+      in: path
+      name: id
+      required: true
+      schema:
+        type: integer
+        format: int64
+  schemas:
+    DeptCommand:
+      type: object
+      required: [deptName, deptCode]
+      properties:
+        deptName:
+          type: string
+          maxLength: 50
+        deptCode:
+          type: string
+          maxLength: 50
+          pattern: '^[A-Za-z0-9_-]+$'
+        description:
+          type: string
+          maxLength: 200
+        status:
+          type: integer
+          enum: [0, 1]
+          default: 1
+    DoctorCreateCommand:
+      type: object
+      required: [username, password, realName, deptId]
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 50
+          pattern: '^[A-Za-z0-9_]+$'
+        password:
+          type: string
+          minLength: 6
+          maxLength: 50
+        realName:
+          type: string
+          maxLength: 50
+        phone:
+          type: string
+          pattern: '^$|^1\d{10}$'
+        deptId:
+          type: integer
+          format: int64
+        title:
+          type: string
+          maxLength: 50
+        specialty:
+          type: string
+          maxLength: 200
+        introduction:
+          type: string
+          maxLength: 500
+    DoctorUpdateCommand:
+      type: object
+      required: [realName, deptId, status]
+      properties:
+        password:
+          type: string
+          minLength: 6
+          maxLength: 50
+          description: 为空表示不修改密码
+        realName:
+          type: string
+          maxLength: 50
+        phone:
+          type: string
+          pattern: '^$|^1\d{10}$'
+        deptId:
+          type: integer
+          format: int64
+        title:
+          type: string
+          maxLength: 50
+        specialty:
+          type: string
+          maxLength: 200
+        introduction:
+          type: string
+          maxLength: 500
+        status:
+          type: integer
+          enum: [0, 1]
+    Dept:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        deptName:
+          type: string
+        deptCode:
+          type: string
+        description:
+          type: string
+        status:
+          type: integer
+        createTime:
+          type: string
+          format: date-time
+        updateTime:
+          type: string
+          format: date-time
+    DoctorAdminView:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        userId:
+          type: integer
+          format: int64
+        username:
+          type: string
+        realName:
+          type: string
+        phone:
+          type: string
+        deptId:
+          type: integer
+          format: int64
+        deptName:
+          type: string
+        title:
+          type: string
+        specialty:
+          type: string
+        introduction:
+          type: string
+        status:
+          type: integer
+        createTime:
+          type: string
+          format: date-time
+        updateTime:
+          type: string
+          format: date-time
+    DeptListResult:
+      type: object
+      properties:
+        code:
+          type: integer
+        message:
+          type: string
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Dept'
+    DoctorListResult:
+      type: object
+      properties:
+        code:
+          type: integer
+        message:
+          type: string
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/DoctorAdminView'
+    LongResult:
+      type: object
+      properties:
+        code:
+          type: integer
+        message:
+          type: string
+        data:
+          type: integer
+          format: int64
+    VoidResult:
+      type: object
+      properties:
+        code:
+          type: integer
+        message:
+          type: string
+        data:
+          nullable: true
