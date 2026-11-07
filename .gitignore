@@ -1,0 +1,34 @@
+# IDE
+.idea/
+*.iml
+.vscode/
+.classpath
+.project
+.settings/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+logs/
+
+# Java / Maven
+**/target/
+*.class
+*.jar
+*.war
+
+# Node / Vite
+**/node_modules/
+**/dist/
+
+# Local environment and secrets
+**/.env
+**/.env.*
+!**/.env.example
+
+# Python
+__pycache__/
+*.pyc
