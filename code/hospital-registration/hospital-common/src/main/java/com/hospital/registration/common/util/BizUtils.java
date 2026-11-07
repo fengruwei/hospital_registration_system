@@ -1,0 +1,53 @@
+package com.hospital.registration.common.util;
+
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.UUID;
+
+/**
+ * 通用工具类：业务订单号生成、敏感字段脱敏。
+ */
+public final class BizUtils {
+
+    private static final DateTimeFormatter ORDER_NO_FMT = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
+
+    private BizUtils() {
+    }
+
+    /**
+     * 生成业务订单号：时间戳(14位) + 6 位随机，共 20+ 位。
+     * <p>唯一性由数据库 uk_order_no 唯一约束兜底。</p>
+     */
+    public static String genOrderNo() {
+        String ts = LocalDateTime.now().format(ORDER_NO_FMT);
+        String rand = String.format("%06d", (int) (Math.random() * 1000000));
+        return ts + rand;
+    }
+
+    /**
+     * 生成支付幂等键：UUID 去横线，32 位。
+     */
+    public static String genOutTradeNo() {
+        return UUID.randomUUID().toString().replace("-", "");
+    }
+
+    /**
+     * 手机号脱敏：138****0001。
+     */
+    public static String maskPhone(String phone) {
+        if (phone == null || phone.length() < 7) {
+            return phone;
+        }
+        return phone.substring(0, 3) + "****" + phone.substring(phone.length() - 4);
+    }
+
+    /**
+     * 身份证号脱敏：保留前 3 后 4。
+     */
+    public static String maskIdCard(String idCard) {
+        if (idCard == null || idCard.length() < 10) {
+            return idCard;
+        }
+        return idCard.substring(0, 3) + "***********" + idCard.substring(idCard.length() - 4);
+    }
+}
