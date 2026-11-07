@@ -1,0 +1,191 @@
+package com.hospital.registration.registration.application;
+
+import com.hospital.registration.common.enums.PaymentStatus;
+import com.hospital.registration.common.enums.RegStatus;
+import com.hospital.registration.common.enums.SourceStatus;
+import com.hospital.registration.common.exception.BizException;
+import com.hospital.registration.common.util.BizUtils;
+import com.hospital.registration.registration.application.dto.CreateRegistrationCommand;
+import com.hospital.registration.registration.domain.entity.Payment;
+import com.hospital.registration.registration.domain.entity.Registration;
+import com.hospital.registration.registration.domain.service.RegistrationStateMachine;
+import com.hospital.registration.registration.domain.service.SourceLockService;
+import com.hospital.registration.registration.infrastructure.mapper.PaymentMapper;
+import com.hospital.registration.registration.infrastructure.mapper.RegistrationMapper;
+import com.hospital.registration.schedule.domain.entity.Schedule;
+import com.hospital.registration.schedule.infrastructure.mapper.ScheduleMapper;
+import com.hospital.registration.schedule.infrastructure.mapper.SourceMapper;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDateTime;
+
+/**
+ * 挂号应用服务（核心业务，C2/C3 复杂度）。
+ * <p>事务边界在此层，号源锁定 + 挂号单创建 + 支付单创建在同一事务内。</p>
+ */
+@Service
+@RequiredArgsConstructor
+public class RegistrationApplicationService {
+
+    private final RegistrationMapper registrationMapper;
+    private final PaymentMapper paymentMapper;
+    private final ScheduleMapper scheduleMapper;
+    private final SourceMapper sourceMapper;
+    private final SourceLockService sourceLockService;
+    private final RegistrationStateMachine stateMachine;
+
+    /**
+     * 创建挂号：锁定号源 + 创建挂号单（待支付）+ 创建支付单。
+     */
+    @Transactional
+    public Registration create(CreateRegistrationCommand command) {
+        Schedule schedule = scheduleMapper.selectById(command.getScheduleId());
+        if (schedule == null || schedule.getStatus() != 0) {
+            throw BizException.of(404, "排班不存在或已停诊");
+        }
+
+        // 锁定号源（Redis + DB 双保险）
+        Long sourceId = sourceLockService.lock(schedule.getId());
+
+        // 创建挂号单（待支付）
+        Registration reg = new Registration();
+        reg.setUserId(command.getUserId());
+        reg.setScheduleId(schedule.getId());
+        reg.setSourceId(sourceId);
+        reg.setDoctorId(schedule.getDoctorId());
+        reg.setOrderNo(BizUtils.genOrderNo());
+        reg.setStatus(RegStatus.PENDING_PAY.getCode());
+        reg.setAmount(schedule.getRegFee());
+        reg.setVersion(0);
+        registrationMapper.insert(reg);
+
+        // 创建支付单
+        Payment payment = new Payment();
+        payment.setRegistrationId(reg.getId());
+        payment.setOutTradeNo(BizUtils.genOutTradeNo());
+        payment.setAmount(schedule.getRegFee());
+        payment.setStatus(PaymentStatus.PENDING.getCode());
+        paymentMapper.insert(payment);
+
+        return reg;
+    }
+
+    /**
+     * 模拟支付回调（幂等）：待支付 → 待就诊。
+     * <p>幂等保证：out_trade_no 唯一，重复回调直接返回成功，不重复流转状态。</p>
+     */
+    @Transactional
+    public void pay(String outTradeNo) {
+        Payment payment = paymentMapper.selectOne(
+                new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<Payment>()
+                        .eq(Payment::getOutTradeNo, outTradeNo));
+        if (payment == null) {
+            throw BizException.of(404, "支付单不存在");
+        }
+        // 幂等：已成功直接返回
+        if (payment.getStatus() == PaymentStatus.SUCCESS.getCode()) {
+            return;
+        }
+        // 更新支付单
+        payment.setStatus(PaymentStatus.SUCCESS.getCode());
+        payment.setPayTime(LocalDateTime.now());
+        paymentMapper.updateById(payment);
+
+        // 状态机流转：待支付 → 待就诊
+        Registration reg = registrationMapper.selectById(payment.getRegistrationId());
+        stateMachine.onPaid(reg);
+        registrationMapper.updateById(reg);
+    }
+
+    /**
+     * 取消挂号（患者）：释放号源 + 状态流转 → 已取消。
+     */
+    @Transactional
+    public void cancel(Long registrationId) {
+        Registration reg = registrationMapper.selectById(registrationId);
+        if (reg == null) {
+            throw BizException.of(404, "挂号单不存在");
+        }
+        stateMachine.onCancelled(reg);
+        registrationMapper.updateById(reg);
+        // 释放号源
+        sourceLockService.release(reg.getScheduleId(), reg.getSourceId());
+    }
+
+    /**
+     * 报到确认：待就诊 → 已报到。
+     */
+    @Transactional
+    public void checkIn(Long registrationId) {
+        Registration reg = registrationMapper.selectById(registrationId);
+        if (reg == null) {
+            throw BizException.of(404, "挂号单不存在");
+        }
+        stateMachine.onCheckIn(reg);
+        registrationMapper.updateById(reg);
+    }
+
+    /**
+     * 就诊完成：已报到 → 已完成。
+     */
+    @Transactional
+    public void complete(Long registrationId) {
+        Registration reg = registrationMapper.selectById(registrationId);
+        if (reg == null) {
+            throw BizException.of(404, "挂号单不存在");
+        }
+        stateMachine.onCompleted(reg);
+        registrationMapper.updateById(reg);
+    }
+
+    /**
+     * 按订单号查询挂号单。
+     * <p>归属校验在应用层完成（不依赖 SQL 行级注入）：
+     * 患者仅见本人、医生仅见自己出诊、管理员全量。</p>
+     */
+    public Registration getByOrderNo(String orderNo) {
+        // 用 selectList（而非 selectOne）规避 selectOne 与数据权限插件组合时的参数错位；
+        // 查询条件 orderNo 本身即精确，取第一条即可。
+        java.util.List<Registration> list = registrationMapper.selectList(
+                new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<Registration>()
+                        .eq(Registration::getOrderNo, orderNo));
+        Registration reg = list.isEmpty() ? null : list.get(0);
+        if (reg == null) {
+            throw BizException.of(404, "挂号单不存在");
+        }
+        // 行级归属校验（应用层兜底，避免按订单号越权）
+        com.hospital.registration.auth.infrastructure.security.LoginUser user =
+                com.hospital.registration.auth.infrastructure.security.UserContext.get();
+        if (user != null && !user.isAdmin()) {
+            if (user.isPatient() && !reg.getUserId().equals(user.getUserId())) {
+                throw BizException.of(403, "无权查看他人挂号单");
+            }
+            if (user.isDoctor() && !reg.getDoctorId().equals(user.getDoctorId())) {
+                throw BizException.of(403, "无权查看他人挂号单");
+            }
+        }
+        return reg;
+    }
+
+    /**
+     * 分页查询挂号单列表。
+     * <p>行级隔离由数据权限插件自动生效：患者见本人、医生见自己出诊、管理员全量。</p>
+     *
+     * @param status 可选状态筛选
+     */
+    public com.hospital.registration.common.api.PageResult<Registration> page(
+            long pageNum, long pageSize, Integer status) {
+        com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<Registration> wrapper =
+                new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<>();
+        if (status != null) {
+            wrapper.eq(Registration::getStatus, status);
+        }
+        wrapper.orderByDesc(Registration::getCreateTime);
+        com.baomidou.mybatisplus.extension.plugins.pagination.Page<Registration> page =
+                registrationMapper.selectPage(new com.baomidou.mybatisplus.extension.plugins.pagination.Page<>(pageNum, pageSize), wrapper);
+        return com.hospital.registration.common.api.PageResult.of(
+                page.getRecords(), page.getTotal(), page.getCurrent(), page.getSize());
+    }
+}

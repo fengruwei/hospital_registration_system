@@ -1,0 +1,98 @@
+package com.hospital.registration.registration.application;
+
+import com.hospital.registration.common.enums.PaymentStatus;
+import com.hospital.registration.common.enums.RegStatus;
+import com.hospital.registration.registration.domain.entity.Payment;
+import com.hospital.registration.registration.domain.entity.Registration;
+import com.hospital.registration.registration.domain.service.RegistrationStateMachine;
+import com.hospital.registration.registration.domain.service.SourceLockService;
+import com.hospital.registration.registration.infrastructure.mapper.PaymentMapper;
+import com.hospital.registration.registration.infrastructure.mapper.RegistrationMapper;
+import com.hospital.registration.schedule.infrastructure.mapper.ScheduleMapper;
+import com.hospital.registration.schedule.infrastructure.mapper.SourceMapper;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+/**
+ * 挂号应用服务测试（支付幂等）。
+ */
+@ExtendWith(MockitoExtension.class)
+class RegistrationApplicationServiceTest {
+
+    @Mock
+    private RegistrationMapper registrationMapper;
+
+    @Mock
+    private PaymentMapper paymentMapper;
+
+    @Mock
+    private ScheduleMapper scheduleMapper;
+
+    @Mock
+    private SourceMapper sourceMapper;
+
+    @Mock
+    private SourceLockService sourceLockService;
+
+    @Mock
+    private RegistrationStateMachine stateMachine;
+
+    @InjectMocks
+    private RegistrationApplicationService service;
+
+    private Payment payment;
+    private Registration reg;
+
+    @BeforeEach
+    void setUp() {
+        payment = new Payment();
+        payment.setId(1L);
+        payment.setRegistrationId(10L);
+        payment.setOutTradeNo("TEST_OUT_TRADE_NO");
+        payment.setStatus(PaymentStatus.PENDING.getCode());
+
+        reg = new Registration();
+        reg.setId(10L);
+        reg.setStatus(RegStatus.PENDING_PAY.getCode());
+    }
+
+    @Test
+    @DisplayName("支付成功：待支付 → 待就诊")
+    void pay_success() {
+        when(paymentMapper.selectOne(any())).thenReturn(payment);
+        when(registrationMapper.selectById(10L)).thenReturn(reg);
+
+        service.pay("TEST_OUT_TRADE_NO");
+
+        assertEquals(PaymentStatus.SUCCESS.getCode(), payment.getStatus());
+        verify(stateMachine).onPaid(reg);
+        verify(registrationMapper).updateById(reg);
+    }
+
+    @Test
+    @DisplayName("支付幂等：重复回调直接返回，不重复流转")
+    void pay_idempotent() {
+        // 支付单已成功
+        payment.setStatus(PaymentStatus.SUCCESS.getCode());
+        when(paymentMapper.selectOne(any())).thenReturn(payment);
+
+        service.pay("TEST_OUT_TRADE_NO");
+
+        // 不应再次流转状态机
+        verify(stateMachine, never()).onPaid(any());
+        verify(registrationMapper, never()).updateById(any());
+    }
+}
