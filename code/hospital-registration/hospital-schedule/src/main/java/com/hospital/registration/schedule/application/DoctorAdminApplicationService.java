@@ -10,8 +10,8 @@ import com.hospital.registration.schedule.application.dto.DoctorUpdateCommand;
 import com.hospital.registration.schedule.domain.entity.Dept;
 import com.hospital.registration.schedule.domain.entity.Doctor;
 import com.hospital.registration.schedule.domain.model.DoctorAdminView;
-import com.hospital.registration.schedule.infrastructure.mapper.DeptMapper;
-import com.hospital.registration.schedule.infrastructure.mapper.DoctorMapper;
+import com.hospital.registration.schedule.domain.repository.DeptRepository;
+import com.hospital.registration.schedule.domain.repository.DoctorRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,15 +26,15 @@ import java.util.List;
 @RequiredArgsConstructor
 public class DoctorAdminApplicationService {
 
-    private final DoctorMapper doctorMapper;
-    private final DeptMapper deptMapper;
+    private final DoctorRepository doctorRepository;
+    private final DeptRepository deptRepository;
     private final DoctorAccountApplicationService doctorAccountApplicationService;
 
     /**
      * 查询医生列表，包含停用医生。
      */
     public List<DoctorAdminView> list(Long deptId, String keyword) {
-        return doctorMapper.selectAdminList(deptId,
+        return doctorRepository.listAdmin(deptId,
                 StringUtils.hasText(keyword) ? keyword.trim() : null);
     }
 
@@ -62,7 +62,7 @@ public class DoctorAdminApplicationService {
         doctor.setSpecialty(normalizeText(command.getSpecialty()));
         doctor.setIntroduction(normalizeText(command.getIntroduction()));
         doctor.setStatus(EnableStatus.ENABLED.getCode());
-        doctorMapper.insert(doctor);
+        doctorRepository.save(doctor);
         return doctor.getId();
     }
 
@@ -86,7 +86,7 @@ public class DoctorAdminApplicationService {
         doctor.setSpecialty(normalizeText(command.getSpecialty()));
         doctor.setIntroduction(normalizeText(command.getIntroduction()));
         doctor.setStatus(command.getStatus());
-        doctorMapper.updateById(doctor);
+        doctorRepository.save(doctor);
     }
 
     /**
@@ -97,11 +97,11 @@ public class DoctorAdminApplicationService {
         Doctor doctor = requireDoctor(id);
         doctorAccountApplicationService.disableDoctorAccount(doctor.getUserId());
         doctor.setStatus(EnableStatus.DISABLED.getCode());
-        doctorMapper.updateById(doctor);
+        doctorRepository.save(doctor);
     }
 
     private Doctor requireDoctor(Long id) {
-        Doctor doctor = doctorMapper.selectById(id);
+        Doctor doctor = doctorRepository.findById(id);
         if (doctor == null) {
             throw BizException.of(404, "医生不存在");
         }
@@ -109,7 +109,7 @@ public class DoctorAdminApplicationService {
     }
 
     private Dept requireDept(Long deptId, boolean requireEnabled) {
-        Dept dept = deptMapper.selectById(deptId);
+        Dept dept = deptRepository.findById(deptId);
         if (dept == null) {
             throw BizException.of(404, "科室不存在");
         }

@@ -7,8 +7,8 @@ import com.hospital.registration.schedule.application.dto.DoctorCreateCommand;
 import com.hospital.registration.schedule.application.dto.DoctorUpdateCommand;
 import com.hospital.registration.schedule.domain.entity.Dept;
 import com.hospital.registration.schedule.domain.entity.Doctor;
-import com.hospital.registration.schedule.infrastructure.mapper.DeptMapper;
-import com.hospital.registration.schedule.infrastructure.mapper.DoctorMapper;
+import com.hospital.registration.schedule.domain.repository.DeptRepository;
+import com.hospital.registration.schedule.domain.repository.DoctorRepository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -32,10 +32,10 @@ import static org.mockito.Mockito.when;
 class DoctorAdminApplicationServiceTest {
 
     @Mock
-    private DoctorMapper doctorMapper;
+    private DoctorRepository doctorRepository;
 
     @Mock
-    private DeptMapper deptMapper;
+    private DeptRepository deptRepository;
 
     @Mock
     private DoctorAccountApplicationService doctorAccountApplicationService;
@@ -47,33 +47,33 @@ class DoctorAdminApplicationServiceTest {
     @DisplayName("新增医生时登录账号重复返回 409")
     void create_rejectDuplicateUsername() {
         DoctorCreateCommand command = validCreateCommand();
-        when(deptMapper.selectById(1L)).thenReturn(enabledDept());
+        when(deptRepository.findById(1L)).thenReturn(enabledDept());
         when(doctorAccountApplicationService.usernameExists("doctor_new")).thenReturn(true);
 
         BizException exception = assertThrows(BizException.class, () -> service.create(command));
 
         assertEquals(409, exception.getCode());
-        verify(doctorMapper, never()).insert(any(Doctor.class));
+        verify(doctorRepository, never()).save(any(Doctor.class));
     }
 
     @Test
     @DisplayName("新增医生同时创建账号与档案")
     void create_success() {
         DoctorCreateCommand command = validCreateCommand();
-        when(deptMapper.selectById(1L)).thenReturn(enabledDept());
+        when(deptRepository.findById(1L)).thenReturn(enabledDept());
         when(doctorAccountApplicationService.usernameExists("doctor_new")).thenReturn(false);
         when(doctorAccountApplicationService.createDoctorAccount(any())).thenReturn(20L);
-        when(doctorMapper.insert(any(Doctor.class))).thenAnswer(invocation -> {
+        org.mockito.Mockito.doAnswer(invocation -> {
             Doctor doctor = invocation.getArgument(0);
             doctor.setId(30L);
-            return 1;
-        });
+            return null;
+        }).when(doctorRepository).save(any(Doctor.class));
 
         Long id = service.create(command);
 
         assertEquals(30L, id);
         verify(doctorAccountApplicationService).createDoctorAccount(any());
-        verify(doctorMapper).insert(any(Doctor.class));
+        verify(doctorRepository).save(any(Doctor.class));
     }
 
     @Test
@@ -82,8 +82,8 @@ class DoctorAdminApplicationServiceTest {
         Doctor doctor = new Doctor();
         doctor.setId(1L);
         doctor.setUserId(2L);
-        when(doctorMapper.selectById(1L)).thenReturn(doctor);
-        when(deptMapper.selectById(1L)).thenReturn(enabledDept());
+        when(doctorRepository.findById(1L)).thenReturn(doctor);
+        when(deptRepository.findById(1L)).thenReturn(enabledDept());
 
         DoctorUpdateCommand command = new DoctorUpdateCommand();
         command.setRealName("李医生");
@@ -96,7 +96,7 @@ class DoctorAdminApplicationServiceTest {
                 ArgumentCaptor.forClass(DoctorAccountUpdateCommand.class);
         verify(doctorAccountApplicationService).updateDoctorAccount(eq(2L), captor.capture());
         assertEquals(0, captor.getValue().getStatus());
-        verify(doctorMapper).updateById(doctor);
+        verify(doctorRepository).save(doctor);
     }
 
     private DoctorCreateCommand validCreateCommand() {

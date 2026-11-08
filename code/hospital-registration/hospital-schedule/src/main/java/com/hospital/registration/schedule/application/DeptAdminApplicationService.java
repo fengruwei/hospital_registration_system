@@ -1,13 +1,10 @@
 package com.hospital.registration.schedule.application;
 
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.hospital.registration.common.enums.EnableStatus;
 import com.hospital.registration.common.exception.BizException;
 import com.hospital.registration.schedule.application.dto.DeptCommand;
 import com.hospital.registration.schedule.domain.entity.Dept;
-import com.hospital.registration.schedule.domain.entity.Doctor;
-import com.hospital.registration.schedule.infrastructure.mapper.DeptMapper;
-import com.hospital.registration.schedule.infrastructure.mapper.DoctorMapper;
+import com.hospital.registration.schedule.domain.repository.DeptRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -23,23 +20,13 @@ import java.util.Locale;
 @RequiredArgsConstructor
 public class DeptAdminApplicationService {
 
-    private final DeptMapper deptMapper;
-    private final DoctorMapper doctorMapper;
+    private final DeptRepository deptRepository;
 
     /**
      * 查询科室列表，包含停用科室。
      */
     public List<Dept> list(String keyword) {
-        LambdaQueryWrapper<Dept> wrapper = new LambdaQueryWrapper<>();
-        if (StringUtils.hasText(keyword)) {
-            String trimmed = keyword.trim();
-            wrapper.and(query -> query
-                    .like(Dept::getDeptName, trimmed)
-                    .or()
-                    .like(Dept::getDeptCode, trimmed));
-        }
-        wrapper.orderByDesc(Dept::getStatus).orderByAsc(Dept::getId);
-        return deptMapper.selectList(wrapper);
+        return deptRepository.list(keyword);
     }
 
     /**
@@ -57,7 +44,7 @@ public class DeptAdminApplicationService {
         dept.setDescription(normalizeText(command.getDescription()));
         dept.setStatus(command.getStatus() == null
                 ? EnableStatus.ENABLED.getCode() : command.getStatus());
-        deptMapper.insert(dept);
+        deptRepository.save(dept);
         return dept.getId();
     }
 
@@ -81,7 +68,7 @@ public class DeptAdminApplicationService {
         dept.setDeptCode(deptCode);
         dept.setDescription(normalizeText(command.getDescription()));
         dept.setStatus(status);
-        deptMapper.updateById(dept);
+        deptRepository.save(dept);
     }
 
     /**
@@ -92,11 +79,11 @@ public class DeptAdminApplicationService {
         Dept dept = requireDept(id);
         rejectWhenActiveDoctorsExist(id);
         dept.setStatus(EnableStatus.DISABLED.getCode());
-        deptMapper.updateById(dept);
+        deptRepository.save(dept);
     }
 
     private Dept requireDept(Long id) {
-        Dept dept = deptMapper.selectById(id);
+        Dept dept = deptRepository.findById(id);
         if (dept == null) {
             throw BizException.of(404, "科室不存在");
         }
@@ -104,26 +91,18 @@ public class DeptAdminApplicationService {
     }
 
     private void validateUnique(String deptName, String deptCode, Long excludeId) {
-        Long nameCount = deptMapper.selectCount(new LambdaQueryWrapper<Dept>()
-                .eq(Dept::getDeptName, deptName)
-                .ne(excludeId != null, Dept::getId, excludeId));
-        if (nameCount != null && nameCount > 0) {
+        if (deptRepository.existsName(deptName, excludeId)) {
             throw BizException.of(409, "科室名称已存在");
         }
 
-        Long codeCount = deptMapper.selectCount(new LambdaQueryWrapper<Dept>()
-                .eq(Dept::getDeptCode, deptCode)
-                .ne(excludeId != null, Dept::getId, excludeId));
-        if (codeCount != null && codeCount > 0) {
+        if (deptRepository.existsCode(deptCode, excludeId)) {
             throw BizException.of(409, "科室编码已存在");
         }
     }
 
     private void rejectWhenActiveDoctorsExist(Long deptId) {
-        Long doctorCount = doctorMapper.selectCount(new LambdaQueryWrapper<Doctor>()
-                .eq(Doctor::getDeptId, deptId)
-                .eq(Doctor::getStatus, EnableStatus.ENABLED.getCode()));
-        if (doctorCount != null && doctorCount > 0) {
+        if (deptRepository.countDoctorsByDeptAndStatus(
+                deptId, EnableStatus.ENABLED.getCode()) > 0) {
             throw BizException.of(409, "该科室下仍有在岗医生，请先停用医生");
         }
     }

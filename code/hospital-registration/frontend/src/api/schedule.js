@@ -5,6 +5,11 @@ export function listSchedule(deptId, workDate) {
   return request.get('/schedule/list', { params: { deptId, workDate } })
 }
 
+// 管理员查询全部排班
+export function listAdminSchedules(params) {
+  return request.get('/admin/schedules', { params })
+}
+
 // 发布排班
 export function publishSchedule(data) {
   return request.post('/schedule/publish', data)

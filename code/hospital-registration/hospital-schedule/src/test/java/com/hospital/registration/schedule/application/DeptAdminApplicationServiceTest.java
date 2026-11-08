@@ -3,8 +3,7 @@ package com.hospital.registration.schedule.application;
 import com.hospital.registration.common.exception.BizException;
 import com.hospital.registration.schedule.application.dto.DeptCommand;
 import com.hospital.registration.schedule.domain.entity.Dept;
-import com.hospital.registration.schedule.infrastructure.mapper.DeptMapper;
-import com.hospital.registration.schedule.infrastructure.mapper.DoctorMapper;
+import com.hospital.registration.schedule.domain.repository.DeptRepository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -26,10 +25,7 @@ import static org.mockito.Mockito.when;
 class DeptAdminApplicationServiceTest {
 
     @Mock
-    private DeptMapper deptMapper;
-
-    @Mock
-    private DoctorMapper doctorMapper;
+    private DeptRepository deptRepository;
 
     @InjectMocks
     private DeptAdminApplicationService service;
@@ -40,12 +36,12 @@ class DeptAdminApplicationServiceTest {
         DeptCommand command = new DeptCommand();
         command.setDeptName("内科");
         command.setDeptCode("INTERNAL");
-        when(deptMapper.selectCount(any())).thenReturn(1L);
+        when(deptRepository.existsName("内科", null)).thenReturn(true);
 
         BizException exception = assertThrows(BizException.class, () -> service.create(command));
 
         assertEquals(409, exception.getCode());
-        verify(deptMapper, never()).insert(any(Dept.class));
+        verify(deptRepository, never()).save(any(Dept.class));
     }
 
     @Test
@@ -54,13 +50,13 @@ class DeptAdminApplicationServiceTest {
         Dept dept = new Dept();
         dept.setId(1L);
         dept.setStatus(1);
-        when(deptMapper.selectById(1L)).thenReturn(dept);
-        when(doctorMapper.selectCount(any())).thenReturn(1L);
+        when(deptRepository.findById(1L)).thenReturn(dept);
+        when(deptRepository.countDoctorsByDeptAndStatus(1L, 1)).thenReturn(1L);
 
         BizException exception = assertThrows(BizException.class, () -> service.disable(1L));
 
         assertEquals(409, exception.getCode());
-        verify(deptMapper, never()).updateById(any(Dept.class));
+        verify(deptRepository, never()).save(any(Dept.class));
     }
 
     @Test
@@ -70,16 +66,17 @@ class DeptAdminApplicationServiceTest {
         command.setDeptName("皮肤科");
         command.setDeptCode("dermatology");
         command.setDescription("皮肤科门诊");
-        when(deptMapper.selectCount(any())).thenReturn(0L, 0L);
-        when(deptMapper.insert(any(Dept.class))).thenAnswer(invocation -> {
+        when(deptRepository.existsName("皮肤科", null)).thenReturn(false);
+        when(deptRepository.existsCode("DERMATOLOGY", null)).thenReturn(false);
+        org.mockito.Mockito.doAnswer(invocation -> {
             Dept dept = invocation.getArgument(0);
             dept.setId(10L);
-            return 1;
-        });
+            return null;
+        }).when(deptRepository).save(any(Dept.class));
 
         Long id = service.create(command);
 
         assertEquals(10L, id);
-        verify(deptMapper).insert(any(Dept.class));
+        verify(deptRepository).save(any(Dept.class));
     }
 }

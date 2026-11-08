@@ -18,6 +18,7 @@
           @clear="loadData"
         />
         <el-button type="primary" @click="loadData">查询</el-button>
+        <el-button @click="resetQuery">重置</el-button>
       </div>
 
       <el-table :data="depts" border stripe v-loading="loading">
@@ -133,6 +134,11 @@ async function loadData() {
   } finally {
     loading.value = false
   }
+}
+
+function resetQuery() {
+  keyword.value = ''
+  loadData()
 }
 
 function openCreate() {

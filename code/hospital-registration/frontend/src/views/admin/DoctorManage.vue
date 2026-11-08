@@ -27,6 +27,7 @@
           <el-option v-for="d in depts" :key="d.id" :label="d.deptName" :value="d.id" />
         </el-select>
         <el-button type="primary" @click="loadData">查询</el-button>
+        <el-button @click="resetQuery">重置</el-button>
       </div>
 
       <el-table :data="doctors" border stripe v-loading="loading">
@@ -239,6 +240,12 @@ async function loadData() {
   } finally {
     loading.value = false
   }
+}
+
+function resetQuery() {
+  keyword.value = ''
+  filterDeptId.value = undefined
+  loadData()
 }
 
 function openCreate() {
