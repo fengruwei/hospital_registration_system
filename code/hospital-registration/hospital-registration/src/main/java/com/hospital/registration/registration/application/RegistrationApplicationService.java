@@ -64,7 +64,8 @@ public class RegistrationApplicationService {
         // 创建支付单
         Payment payment = new Payment();
         payment.setRegistrationId(reg.getId());
-        payment.setOutTradeNo(BizUtils.genOutTradeNo());
+        // 模拟支付直接使用业务订单号，保证前端按 orderNo 支付时能定位支付单。
+        payment.setOutTradeNo(reg.getOrderNo());
         payment.setAmount(schedule.getRegFee());
         payment.setStatus(PaymentStatus.PENDING.getCode());
         paymentMapper.insert(payment);

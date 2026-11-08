@@ -2,12 +2,14 @@ package com.hospital.registration.registration.application;
 
 import com.hospital.registration.common.enums.PaymentStatus;
 import com.hospital.registration.common.enums.RegStatus;
+import com.hospital.registration.registration.application.dto.CreateRegistrationCommand;
 import com.hospital.registration.registration.domain.entity.Payment;
 import com.hospital.registration.registration.domain.entity.Registration;
 import com.hospital.registration.registration.domain.service.RegistrationStateMachine;
 import com.hospital.registration.registration.domain.service.SourceLockService;
 import com.hospital.registration.registration.infrastructure.mapper.PaymentMapper;
 import com.hospital.registration.registration.infrastructure.mapper.RegistrationMapper;
+import com.hospital.registration.schedule.domain.entity.Schedule;
 import com.hospital.registration.schedule.infrastructure.mapper.ScheduleMapper;
 import com.hospital.registration.schedule.infrastructure.mapper.SourceMapper;
 import org.junit.jupiter.api.BeforeEach;
@@ -16,9 +18,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.ArgumentCaptor;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -94,5 +98,36 @@ class RegistrationApplicationServiceTest {
         // 不应再次流转状态机
         verify(stateMachine, never()).onPaid(any());
         verify(registrationMapper, never()).updateById(any());
+    }
+
+    @Test
+    @DisplayName("创建挂号时支付单号使用业务订单号")
+    void create_paymentUsesOrderNo() {
+        Schedule schedule = new Schedule();
+        schedule.setId(1L);
+        schedule.setDoctorId(1L);
+        schedule.setStatus(0);
+        schedule.setRegFee(new java.math.BigDecimal("20.00"));
+        when(scheduleMapper.selectById(1L)).thenReturn(schedule);
+        when(sourceLockService.lock(1L)).thenReturn(100L);
+        when(registrationMapper.insert(any(Registration.class))).thenAnswer(invocation -> {
+            Registration registration = invocation.getArgument(0);
+            registration.setId(10L);
+            return 1;
+        });
+        org.mockito.Mockito.doAnswer(invocation -> {
+            Payment created = invocation.getArgument(0);
+            created.setId(20L);
+            return 1;
+        }).when(paymentMapper).insert(any(Payment.class));
+
+        CreateRegistrationCommand command = new CreateRegistrationCommand();
+        command.setScheduleId(1L);
+        Registration registration = service.create(command);
+
+        assertNotNull(registration.getOrderNo());
+        ArgumentCaptor<Payment> captor = ArgumentCaptor.forClass(Payment.class);
+        verify(paymentMapper).insert(captor.capture());
+        assertEquals(registration.getOrderNo(), captor.getValue().getOutTradeNo());
     }
 }

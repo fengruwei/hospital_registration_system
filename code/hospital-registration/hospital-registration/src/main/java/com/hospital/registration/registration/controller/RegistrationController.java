@@ -41,10 +41,10 @@ public class RegistrationController {
         return Result.success(registrationApplicationService.create(command));
     }
 
-    @Operation(summary = "模拟支付回调（幂等）")
+    @Operation(summary = "模拟支付（按业务订单号，幂等）")
     @PostMapping("/pay")
-    public Result<Void> pay(@RequestParam String outTradeNo) {
-        registrationApplicationService.pay(outTradeNo);
+    public Result<Void> pay(@RequestParam String orderNo) {
+        registrationApplicationService.pay(orderNo);
         return Result.success();
     }
 

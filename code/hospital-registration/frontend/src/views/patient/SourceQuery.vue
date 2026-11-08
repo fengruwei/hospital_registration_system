@@ -75,7 +75,7 @@
     <el-dialog v-model="resultVisible" title="挂号成功" width="420px">
       <el-result icon="success" title="挂号成功，请尽快支付" :sub-title="`订单号：${resultOrderNo}`">
         <template #extra>
-          <el-button type="primary" @click="handlePay">立即支付</el-button>
+          <el-button type="primary" :loading="paying" @click="handlePay">立即支付</el-button>
           <el-button @click="resultVisible = false">稍后支付</el-button>
         </template>
       </el-result>
@@ -85,6 +85,7 @@
 
 <script setup>
 import { ref, reactive, onMounted } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { listDepts, listDoctors } from '../../api/master'
 import { listSchedule } from '../../api/schedule'
@@ -103,6 +104,8 @@ const resultVisible = ref(false)
 const submitting = ref(false)
 const current = reactive({})
 const resultOrderNo = ref('')
+const paying = ref(false)
+const router = useRouter()
 
 function disablePastDate(date) {
   return date.getTime() < Date.now() - 86400000
@@ -154,10 +157,16 @@ async function confirmRegister() {
 }
 
 async function handlePay() {
-  // 模拟支付：直接成功（后端支持幂等，实际项目对接支付网关）
-  ElMessage.success('支付成功')
-  resultVisible.value = false
-  loadSchedule()
+  if (!resultOrderNo.value) return
+  paying.value = true
+  try {
+    await pay(resultOrderNo.value)
+    ElMessage.success('支付成功')
+    resultVisible.value = false
+    await router.push('/my-registration')
+  } finally {
+    paying.value = false
+  }
 }
 
 onMounted(() => {

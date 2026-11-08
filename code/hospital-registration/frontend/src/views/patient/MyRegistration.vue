@@ -28,7 +28,15 @@
         <el-table-column prop="createTime" label="创建时间" width="180" />
         <el-table-column label="操作" width="220">
           <template #default="{ row }">
-            <el-button v-if="row.status === 0" type="primary" size="small" @click="handlePay(row)">支付</el-button>
+            <el-button
+              v-if="row.status === 0"
+              type="primary"
+              size="small"
+              :loading="payingId === row.id"
+              @click="handlePay(row)"
+            >
+              支付
+            </el-button>
             <el-button v-if="row.status === 1" type="success" size="small" @click="handleCheckIn(row)">报到</el-button>
             <el-button v-if="row.status === 0 || row.status === 1" type="danger" size="small" @click="handleCancel(row)">取消</el-button>
           </template>
@@ -59,6 +67,7 @@ const status = ref(null)
 const pageNum = ref(1)
 const pageSize = ref(10)
 const total = ref(0)
+const payingId = ref(null)
 
 const doctors = ref([])
 const depts = ref([])
@@ -98,9 +107,14 @@ async function loadData() {
 
 async function handlePay(row) {
   await ElMessageBox.confirm('确认支付挂号费？', '支付确认', { type: 'info' })
-  // 模拟支付：直接成功（后端幂等设计，实际对接支付网关）
-  ElMessage.success('支付成功')
-  loadData()
+  payingId.value = row.id
+  try {
+    await pay(row.orderNo)
+    ElMessage.success('支付成功')
+    await loadData()
+  } finally {
+    payingId.value = null
+  }
 }
 
 async function handleCheckIn(row) {

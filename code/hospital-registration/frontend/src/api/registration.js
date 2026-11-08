@@ -6,8 +6,8 @@ export function createRegistration(data) {
 }
 
 // 模拟支付
-export function pay(outTradeNo) {
-  return request.post('/registration/pay', null, { params: { outTradeNo } })
+export function pay(orderNo) {
+  return request.post('/registration/pay', null, { params: { orderNo } })
 }
 
 // 取消挂号
