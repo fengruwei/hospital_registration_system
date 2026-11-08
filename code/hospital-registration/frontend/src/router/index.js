@@ -49,6 +49,12 @@ const routes = [
         component: () => import('../views/patient/Message.vue'),
         meta: { title: '消息通知', roles: ['PATIENT', 'DOCTOR', 'ADMIN'] }
       },
+      {
+        path: 'message-manage',
+        name: 'MessageManage',
+        component: () => import('../views/admin/MessageManage.vue'),
+        meta: { title: '公告管理', roles: ['ADMIN'] }
+      },
       // 医生端
       {
         path: 'doctor-schedule',

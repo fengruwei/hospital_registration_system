@@ -33,3 +33,28 @@ export function updateDoctor(id, data) {
 export function disableDoctor(id) {
   return request.delete(`/admin/doctors/${id}`)
 }
+
+// 管理员公告
+export function listAdminMessages() {
+  return request.get('/admin/messages')
+}
+
+export function listMessagePatients() {
+  return request.get('/admin/messages/patients')
+}
+
+export function createMessageCampaign(data) {
+  return request.post('/admin/messages', data)
+}
+
+export function updateMessageCampaign(id, data) {
+  return request.put(`/admin/messages/${id}`, data)
+}
+
+export function publishMessageCampaign(id) {
+  return request.post(`/admin/messages/${id}/publish`)
+}
+
+export function withdrawMessageCampaign(id) {
+  return request.post(`/admin/messages/${id}/withdraw`)
+}

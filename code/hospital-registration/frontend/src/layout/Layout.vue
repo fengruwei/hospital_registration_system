@@ -10,8 +10,8 @@
         :default-active="$route.path"
         router
         background-color="#001529"
-        text-color="#rgba(255,255,255,0.65)"
-        active-text-color="#fff"
+        text-color="rgba(255,255,255,0.78)"
+        active-text-color="#ffffff"
       >
         <el-menu-item v-for="item in menus" :key="item.path" :index="item.path">
           <span>{{ item.icon }}</span>
@@ -64,6 +64,7 @@ const menus = computed(() => {
     { path: '/my-registration', title: '我的挂号', icon: '🎫', roles: ['PATIENT'] },
     { path: '/my-visit', title: '就诊记录', icon: '📄', roles: ['PATIENT'] },
     { path: '/message', title: '消息通知', icon: '🔔', roles: ['PATIENT', 'DOCTOR', 'ADMIN'] },
+    { path: '/message-manage', title: '公告管理', icon: '📢', roles: ['ADMIN'] },
     { path: '/doctor-schedule', title: '我的排班', icon: '📅', roles: ['DOCTOR'] },
     { path: '/reception', title: '接诊', icon: '🩺', roles: ['DOCTOR'] },
     { path: '/visit-history', title: '就诊历史', icon: '📚', roles: ['DOCTOR'] },
@@ -105,6 +106,18 @@ function handleCommand(command) {
 }
 :deep(.el-menu) {
   border-right: none;
+  background-color: #001529;
+}
+:deep(.el-menu-item) {
+  color: rgba(255, 255, 255, 0.78);
+}
+:deep(.el-menu-item:hover) {
+  background-color: #0b2a45;
+  color: #ffffff;
+}
+:deep(.el-menu-item.is-active) {
+  background-color: #1677ff;
+  color: #ffffff;
 }
 .header {
   background: #fff;
