@@ -22,8 +22,11 @@
           </template>
         </el-table-column>
         <el-table-column prop="createTime" label="挂号时间" width="180" />
-        <el-table-column label="操作" width="180">
+        <el-table-column label="操作" width="250">
           <template #default="{ row }">
+            <el-button v-if="row.status === 1" type="success" size="small" @click="handleCheckIn(row)">
+              报到
+            </el-button>
             <el-button v-if="row.status === 2" type="primary" size="small" @click="openRecord(row)">
               就诊登记
             </el-button>
@@ -65,7 +68,7 @@
 <script setup>
 import { ref, reactive, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
-import { pageRegistration, completeRegistration } from '../../api/registration'
+import { pageRegistration, completeRegistration, checkIn } from '../../api/registration'
 import { recordVisit } from '../../api/visit'
 import { useUserStore } from '../../store/user'
 
@@ -134,6 +137,12 @@ async function submitRecord() {
 async function handleComplete(row) {
   await completeRegistration(row.id)
   ElMessage.success('就诊完成')
+  loadData()
+}
+
+async function handleCheckIn(row) {
+  await checkIn(row.id)
+  ElMessage.success('报到成功')
   loadData()
 }
 

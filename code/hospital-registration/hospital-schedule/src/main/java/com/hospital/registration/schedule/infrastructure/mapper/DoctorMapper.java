@@ -15,6 +15,15 @@ import java.util.List;
 @Mapper
 public interface DoctorMapper extends BaseMapper<Doctor> {
 
+    /**
+     * 按登录用户 ID 查询医生档案。
+     *
+     * @param userId 登录用户 ID
+     * @return 医生档案
+     */
+    @Select("SELECT * FROM t_doctor WHERE user_id = #{userId} LIMIT 1")
+    Doctor selectByUserId(@Param("userId") Long userId);
+
     /** 联查医生姓名（t_user.real_name） */
     @Select("SELECT d.*, u.real_name AS real_name FROM t_doctor d " +
             "JOIN t_user u ON d.user_id = u.id " +

@@ -2,9 +2,13 @@ package com.hospital.registration.registration.application;
 
 import com.hospital.registration.common.enums.PaymentStatus;
 import com.hospital.registration.common.enums.RegStatus;
+import com.hospital.registration.common.exception.BizException;
+import com.hospital.registration.auth.infrastructure.security.LoginUser;
+import com.hospital.registration.auth.infrastructure.security.UserContext;
 import com.hospital.registration.registration.application.dto.CreateRegistrationCommand;
 import com.hospital.registration.registration.domain.entity.Payment;
 import com.hospital.registration.registration.domain.entity.Registration;
+import com.hospital.registration.registration.domain.repository.RegistrationUsageRepository;
 import com.hospital.registration.registration.domain.service.RegistrationStateMachine;
 import com.hospital.registration.registration.domain.service.SourceLockService;
 import com.hospital.registration.registration.infrastructure.mapper.PaymentMapper;
@@ -13,6 +17,7 @@ import com.hospital.registration.schedule.domain.entity.Schedule;
 import com.hospital.registration.schedule.infrastructure.mapper.ScheduleMapper;
 import com.hospital.registration.schedule.infrastructure.mapper.SourceMapper;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -23,6 +28,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -54,6 +60,9 @@ class RegistrationApplicationServiceTest {
     @Mock
     private RegistrationStateMachine stateMachine;
 
+    @Mock
+    private RegistrationUsageRepository registrationUsageRepository;
+
     @InjectMocks
     private RegistrationApplicationService service;
 
@@ -71,6 +80,11 @@ class RegistrationApplicationServiceTest {
         reg = new Registration();
         reg.setId(10L);
         reg.setStatus(RegStatus.PENDING_PAY.getCode());
+    }
+
+    @AfterEach
+    void tearDown() {
+        UserContext.clear();
     }
 
     @Test
@@ -129,5 +143,20 @@ class RegistrationApplicationServiceTest {
         ArgumentCaptor<Payment> captor = ArgumentCaptor.forClass(Payment.class);
         verify(paymentMapper).insert(captor.capture());
         assertEquals(registration.getOrderNo(), captor.getValue().getOutTradeNo());
+    }
+
+    @Test
+    @DisplayName("患者不能调用医生报到操作")
+    void checkIn_rejectsPatient() {
+        reg.setDoctorId(1L);
+        reg.setStatus(RegStatus.PENDING_VISIT.getCode());
+        when(registrationMapper.selectById(10L)).thenReturn(reg);
+        LoginUser patient = new LoginUser();
+        patient.setUserId(4L);
+        patient.setRoles(java.util.List.of("PATIENT"));
+        UserContext.set(patient);
+
+        assertThrows(BizException.class, () -> service.checkIn(10L));
+        verify(stateMachine, never()).onCheckIn(any());
     }
 }

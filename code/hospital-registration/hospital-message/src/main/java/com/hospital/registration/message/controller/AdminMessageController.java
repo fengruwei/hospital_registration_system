@@ -1,6 +1,7 @@
 package com.hospital.registration.message.controller;
 
 import com.hospital.registration.common.api.Result;
+import com.hospital.registration.common.audit.AuditLog;
 import com.hospital.registration.message.application.MessageCampaignApplicationService;
 import com.hospital.registration.message.application.dto.MessageCampaignCommand;
 import com.hospital.registration.message.domain.model.MessageCampaign;
@@ -43,12 +44,14 @@ public class AdminMessageController {
     }
 
     @Operation(summary = "创建公告草稿（管理员）")
+    @AuditLog(module = "公告管理", action = "创建公告")
     @PostMapping
     public Result<Long> create(@Valid @RequestBody MessageCampaignCommand command) {
         return Result.success(messageCampaignApplicationService.create(command));
     }
 
     @Operation(summary = "编辑公告草稿（管理员）")
+    @AuditLog(module = "公告管理", action = "修改公告")
     @PutMapping("/{id}")
     public Result<Void> update(@PathVariable Long id,
                                @Valid @RequestBody MessageCampaignCommand command) {
@@ -57,6 +60,7 @@ public class AdminMessageController {
     }
 
     @Operation(summary = "发布公告（管理员）")
+    @AuditLog(module = "公告管理", action = "发布公告")
     @PostMapping("/{id}/publish")
     public Result<Void> publish(@PathVariable Long id) {
         messageCampaignApplicationService.publish(id);
@@ -64,6 +68,7 @@ public class AdminMessageController {
     }
 
     @Operation(summary = "撤回公告（管理员）")
+    @AuditLog(module = "公告管理", action = "撤回公告")
     @PostMapping("/{id}/withdraw")
     public Result<Void> withdraw(@PathVariable Long id) {
         messageCampaignApplicationService.withdraw(id);

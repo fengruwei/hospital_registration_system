@@ -20,6 +20,10 @@
         </dependency>
         <dependency>
             <groupId>com.hospital</groupId>
+            <artifactId>hospital-auth</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.hospital</groupId>
             <artifactId>hospital-registration-core</artifactId>
         </dependency>
         <dependency>

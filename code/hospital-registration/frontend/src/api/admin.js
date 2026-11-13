@@ -58,3 +58,17 @@ export function publishMessageCampaign(id) {
 export function withdrawMessageCampaign(id) {
   return request.post(`/admin/messages/${id}/withdraw`)
 }
+
+// 系统参数
+export function listSystemConfigs(params) {
+  return request.get('/admin/system-configs', { params })
+}
+
+export function updateSystemConfig(configKey, data) {
+  return request.put(`/admin/system-configs/${configKey}`, data)
+}
+
+// 操作日志
+export function listOperationLogs(params) {
+  return request.get('/admin/operation-logs', { params })
+}

@@ -56,8 +56,12 @@
 | 行级数据权限 | `backend/hospital-auth/infrastructure/DataPermissionInterceptor.java` | MyBatis-Plus 数据权限插件（对应 ADR-005） |
 | 全局异常处理 | `backend/hospital-app/GlobalExceptionHandler.java` | 统一 Result<T> + BizException 转译（对应 5.7） |
 | 认证拦截 | `backend/hospital-auth/infrastructure/JwtAuthFilter.java` | JWT 校验 + RBAC 鉴权（对应 6.10） |
+| 个人信息维护 | `hospital-app/.../ProfileApplicationService.java` | 用户账号与医生档案同事务更新 |
+| 系统参数 | `hospital-auth/.../SystemConfigApplicationService.java` | 参数分页查询、类型校验与业务消费 |
+| 操作审计 | `hospital-app/.../audit/OperationLogAspect.java` | AOP 记录脱敏操作日志（对应 FR-06） |
+| 排班修改 | `hospital-app/.../AdminScheduleUpdateApplicationService.java` | 有有效挂号时限制为调价与扩容 |
 | 分层校验脚本 | `02-开发Skill/module-generator/scripts/check-layering.py` | 守护分层依赖方向（对应 5.6 CI） |
-| 建表脚本 | `backend/hospital-app/src/main/resources/db/migration/V1__init_schema.sql` | 14 张表（对应 4.2 数据字典） |
+| 建表脚本 | `hospital-app/src/main/resources/db/migration/V1__init_schema.sql` 至 `V4__profile_config_audit.sql` | 17 张表（对应 4.2 数据字典） |
 
 > 走查路径建议：① 打开 `RegistrationApplicationService.java` 讲号源防超约（对应图 6-2）；② 打开 `RegStatus.java` 讲 7 状态机（对应图 6-1）；③ 打开 `DataPermissionInterceptor.java` 讲行级隔离（对应 ADR-005）。
 

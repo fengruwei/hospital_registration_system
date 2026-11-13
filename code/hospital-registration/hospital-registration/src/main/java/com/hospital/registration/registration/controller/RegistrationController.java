@@ -2,6 +2,7 @@ package com.hospital.registration.registration.controller;
 
 import com.hospital.registration.auth.infrastructure.security.UserContext;
 import com.hospital.registration.common.api.Result;
+import com.hospital.registration.common.audit.AuditLog;
 import com.hospital.registration.common.exception.BizException;
 import com.hospital.registration.registration.application.RegistrationApplicationService;
 import com.hospital.registration.registration.application.dto.CreateRegistrationCommand;
@@ -56,6 +57,7 @@ public class RegistrationController {
     }
 
     @Operation(summary = "报到确认")
+    @AuditLog(module = "接诊", action = "患者报到")
     @PostMapping("/checkin/{id}")
     public Result<Void> checkIn(@PathVariable Long id) {
         registrationApplicationService.checkIn(id);
@@ -63,6 +65,7 @@ public class RegistrationController {
     }
 
     @Operation(summary = "就诊完成")
+    @AuditLog(module = "接诊", action = "完成就诊")
     @PostMapping("/complete/{id}")
     public Result<Void> complete(@PathVariable Long id) {
         registrationApplicationService.complete(id);

@@ -1,6 +1,7 @@
 package com.hospital.registration.schedule.controller;
 
 import com.hospital.registration.common.api.Result;
+import com.hospital.registration.common.audit.AuditLog;
 import com.hospital.registration.schedule.application.DeptAdminApplicationService;
 import com.hospital.registration.schedule.application.DoctorAdminApplicationService;
 import com.hospital.registration.schedule.application.dto.DeptCommand;
@@ -43,12 +44,14 @@ public class AdminMasterDataController {
     }
 
     @Operation(summary = "新增科室（管理员）")
+    @AuditLog(module = "科室管理", action = "新增科室")
     @PostMapping("/depts")
     public Result<Long> createDept(@Valid @RequestBody DeptCommand command) {
         return Result.success(deptAdminApplicationService.create(command));
     }
 
     @Operation(summary = "修改科室（管理员）")
+    @AuditLog(module = "科室管理", action = "修改科室")
     @PutMapping("/depts/{id}")
     public Result<Void> updateDept(@PathVariable Long id, @Valid @RequestBody DeptCommand command) {
         deptAdminApplicationService.update(id, command);
@@ -56,6 +59,7 @@ public class AdminMasterDataController {
     }
 
     @Operation(summary = "停用科室（管理员）")
+    @AuditLog(module = "科室管理", action = "停用科室")
     @DeleteMapping("/depts/{id}")
     public Result<Void> disableDept(@PathVariable Long id) {
         deptAdminApplicationService.disable(id);
@@ -70,12 +74,14 @@ public class AdminMasterDataController {
     }
 
     @Operation(summary = "新增医生（管理员）")
+    @AuditLog(module = "医生管理", action = "新增医生")
     @PostMapping("/doctors")
     public Result<Long> createDoctor(@Valid @RequestBody DoctorCreateCommand command) {
         return Result.success(doctorAdminApplicationService.create(command));
     }
 
     @Operation(summary = "修改医生（管理员）")
+    @AuditLog(module = "医生管理", action = "修改医生")
     @PutMapping("/doctors/{id}")
     public Result<Void> updateDoctor(@PathVariable Long id, @Valid @RequestBody DoctorUpdateCommand command) {
         doctorAdminApplicationService.update(id, command);
@@ -83,6 +89,7 @@ public class AdminMasterDataController {
     }
 
     @Operation(summary = "停用医生（管理员）")
+    @AuditLog(module = "医生管理", action = "停用医生")
     @DeleteMapping("/doctors/{id}")
     public Result<Void> disableDoctor(@PathVariable Long id) {
         doctorAdminApplicationService.disable(id);

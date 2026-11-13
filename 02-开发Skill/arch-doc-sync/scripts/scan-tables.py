@@ -4,7 +4,7 @@
 用途：架构文档反向同步（arch-doc-sync Skill）
 用法：python3 scan-tables.py [backend 根目录]
 
-输出内容：所有建表脚本中 CREATE TABLE 的表名，用于对照数据字典 14 张表。
+输出内容：所有建表脚本中 CREATE TABLE 的表名，用于对照数据字典 17 张表。
 """
 import os
 import re
@@ -28,11 +28,12 @@ for f, t in tables:
     print(f'  [{f}] {t}')
 
 print('\n=== 与数据字典对照提示 ===')
-print('请确认上表与设计说明书 4.2 节数据字典的 14 张表一致：')
+print('请确认上表与设计说明书 4.2 节数据字典的 17 张表一致：')
 expected = [
     't_user', 't_role', 't_permission', 't_user_role', 't_role_permission',
     't_dept', 't_doctor', 't_schedule', 't_source', 't_registration',
     't_payment', 't_visit_record', 't_message', 't_stat_daily',
+    't_message_campaign', 't_system_config', 't_operation_log',
 ]
 actual = {t for _, t in tables}
 missing = [e for e in expected if e not in actual]
@@ -42,4 +43,4 @@ if missing:
 if extra:
     print(f'  ⚠️ 多余表（需补进文档）：{extra}')
 if not missing and not extra:
-    print('  ✅ 与 14 张表完全一致')
+    print('  ✅ 与 17 张表完全一致')

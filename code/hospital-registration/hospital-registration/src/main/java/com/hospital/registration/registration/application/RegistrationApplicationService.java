@@ -8,6 +8,7 @@ import com.hospital.registration.common.util.BizUtils;
 import com.hospital.registration.registration.application.dto.CreateRegistrationCommand;
 import com.hospital.registration.registration.domain.entity.Payment;
 import com.hospital.registration.registration.domain.entity.Registration;
+import com.hospital.registration.registration.domain.repository.RegistrationUsageRepository;
 import com.hospital.registration.registration.domain.service.RegistrationStateMachine;
 import com.hospital.registration.registration.domain.service.SourceLockService;
 import com.hospital.registration.registration.infrastructure.mapper.PaymentMapper;
@@ -35,6 +36,7 @@ public class RegistrationApplicationService {
     private final SourceMapper sourceMapper;
     private final SourceLockService sourceLockService;
     private final RegistrationStateMachine stateMachine;
+    private final RegistrationUsageRepository registrationUsageRepository;
 
     /**
      * 创建挂号：锁定号源 + 创建挂号单（待支付）+ 创建支付单。
@@ -124,6 +126,7 @@ public class RegistrationApplicationService {
         if (reg == null) {
             throw BizException.of(404, "挂号单不存在");
         }
+        requireDoctorOwnership(reg);
         stateMachine.onCheckIn(reg);
         registrationMapper.updateById(reg);
     }
@@ -137,6 +140,7 @@ public class RegistrationApplicationService {
         if (reg == null) {
             throw BizException.of(404, "挂号单不存在");
         }
+        requireDoctorOwnership(reg);
         stateMachine.onCompleted(reg);
         registrationMapper.updateById(reg);
     }
@@ -168,6 +172,28 @@ public class RegistrationApplicationService {
             }
         }
         return reg;
+    }
+
+    /**
+     * 判断排班是否存在阻止结构性修改的有效挂号单。
+     *
+     * @param scheduleId 排班 ID
+     * @return 是否存在有效挂号单
+     */
+    public boolean hasBlockingRegistration(Long scheduleId) {
+        return registrationUsageRepository.countBlockingByScheduleId(scheduleId) > 0;
+    }
+
+    private void requireDoctorOwnership(Registration registration) {
+        com.hospital.registration.auth.infrastructure.security.LoginUser loginUser =
+                com.hospital.registration.auth.infrastructure.security.UserContext.get();
+        if (loginUser == null || !loginUser.isDoctor()) {
+            throw BizException.of(403, "仅医生可执行该操作");
+        }
+        if (loginUser.getDoctorId() == null
+                || !loginUser.getDoctorId().equals(registration.getDoctorId())) {
+            throw BizException.of(403, "无权操作他人挂号单");
+        }
     }
 
     /**

@@ -2,6 +2,8 @@ package com.hospital.registration.message.application;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import com.hospital.registration.auth.application.SystemConfigApplicationService;
+import com.hospital.registration.auth.domain.model.SystemConfigKey;
 import com.hospital.registration.common.enums.MessageType;
 import com.hospital.registration.common.enums.RegStatus;
 import com.hospital.registration.registration.domain.entity.Registration;
@@ -35,12 +37,17 @@ public class ScheduledTasks {
     private final ScheduleMapper scheduleMapper;
     private final MessageApplicationService messageApplicationService;
     private final RegistrationStateMachine stateMachine;
+    private final SystemConfigApplicationService systemConfigApplicationService;
 
     /**
      * 就诊前一日提醒：每天 18:00 扫描明日待就诊的挂号单，推送站内信。
      */
     @Scheduled(cron = "0 0 18 * * ?")
     public void remindTomorrow() {
+        if (!systemConfigApplicationService.getBoolean(SystemConfigKey.VISIT_REMINDER_ENABLED)) {
+            log.info("就诊提醒已关闭，跳过本次推送");
+            return;
+        }
         LocalDate tomorrow = LocalDate.now().plusDays(1);
         // 查询明日排班
         List<Schedule> schedules = scheduleMapper.selectList(
@@ -66,7 +73,9 @@ public class ScheduledTasks {
      */
     @Scheduled(fixedDelay = 300000, initialDelay = 60000)
     public void closeTimeoutOrders() {
-        LocalDateTime deadline = LocalDateTime.now().minusMinutes(15);
+        int timeoutMinutes = systemConfigApplicationService.getInt(
+                SystemConfigKey.PAYMENT_TIMEOUT_MINUTES);
+        LocalDateTime deadline = LocalDateTime.now().minusMinutes(timeoutMinutes);
         List<Registration> regs = registrationMapper.selectList(
                 new LambdaQueryWrapper<Registration>()
                         .eq(Registration::getStatus, RegStatus.PENDING_PAY.getCode())

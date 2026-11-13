@@ -14,3 +14,18 @@ export function register(data) {
 export function getMe() {
   return request.get('/auth/me')
 }
+
+// 当前用户个人信息
+export function getProfile() {
+  return request.get('/profile')
+}
+
+// 修改个人信息
+export function updateProfile(data) {
+  return request.put('/profile', data)
+}
+
+// 修改密码
+export function updatePassword(data) {
+  return request.put('/profile/password', data)
+}

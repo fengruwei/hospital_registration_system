@@ -10,6 +10,11 @@ export function listAdminSchedules(params) {
   return request.get('/admin/schedules', { params })
 }
 
+// 管理员修改排班
+export function updateSchedule(scheduleId, data) {
+  return request.put(`/admin/schedules/${scheduleId}`, data)
+}
+
 // 发布排班
 export function publishSchedule(data) {
   return request.post('/schedule/publish', data)

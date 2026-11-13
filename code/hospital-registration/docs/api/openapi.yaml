@@ -4,7 +4,7 @@ info:
   version: 1.0.0
   description: 科室、医生、排班和公告管理接口契约（管理员 RBAC 保护）。
 servers:
-  - url: http://localhost:8080
+  - url: http://localhost:18080
 security:
   - bearerAuth: []
 paths:
@@ -178,6 +178,179 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/SchedulePageResult'
+  /api/admin/schedules/{id}:
+    put:
+      tags: [管理员排班]
+      summary: 修改排班
+      description: 存在有效挂号时禁止修改医生、科室、日期和时段，只允许调价与扩容。
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ScheduleUpdateCommand'
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VoidResult'
+  /api/profile:
+    get:
+      tags: [个人信息]
+      summary: 查询当前用户个人信息
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProfileResult'
+    put:
+      tags: [个人信息]
+      summary: 修改当前用户个人信息
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProfileUpdateCommand'
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VoidResult'
+  /api/profile/password:
+    put:
+      tags: [个人信息]
+      summary: 修改当前用户密码
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordUpdateCommand'
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VoidResult'
+  /api/admin/system-configs:
+    get:
+      tags: [系统配置]
+      summary: 分页查询系统参数
+      parameters:
+        - in: query
+          name: pageNum
+          schema:
+            type: integer
+            default: 1
+        - in: query
+          name: pageSize
+          schema:
+            type: integer
+            default: 10
+        - in: query
+          name: keyword
+          schema:
+            type: string
+          description: 参数名称或参数键关键字
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SystemConfigPageResult'
+  /api/admin/system-configs/{configKey}:
+    put:
+      tags: [系统配置]
+      summary: 修改系统参数
+      parameters:
+        - in: path
+          name: configKey
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SystemConfigUpdateCommand'
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VoidResult'
+  /api/admin/operation-logs:
+    get:
+      tags: [操作日志]
+      summary: 分页查询操作日志
+      parameters:
+        - in: query
+          name: pageNum
+          schema:
+            type: integer
+            default: 1
+        - in: query
+          name: pageSize
+          schema:
+            type: integer
+            default: 10
+        - in: query
+          name: operator
+          schema:
+            type: string
+          description: 操作人账号或姓名
+        - in: query
+          name: module
+          schema:
+            type: string
+        - in: query
+          name: success
+          schema:
+            type: boolean
+        - in: query
+          name: startTime
+          schema:
+            type: string
+            format: date-time
+        - in: query
+          name: endTime
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationLogPageResult'
+  /api/registration/checkin/{id}:
+    post:
+      tags: [挂号]
+      summary: 医生确认患者报到
+      description: 仅该挂号单所属医生可操作，状态从待就诊变为已报到。
+      parameters:
+        - $ref: '#/components/parameters/PathId'
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VoidResult'
   /api/admin/messages:
     get:
       tags: [管理员公告]
@@ -355,6 +528,236 @@ components:
         status:
           type: integer
           enum: [0, 1]
+    ScheduleUpdateCommand:
+      type: object
+      required: [deptId, doctorId, workDate, period, totalNum, regFee]
+      properties:
+        deptId:
+          type: integer
+          format: int64
+        doctorId:
+          type: integer
+          format: int64
+        workDate:
+          type: string
+          format: date
+        period:
+          type: integer
+          enum: [0, 1]
+        totalNum:
+          type: integer
+          minimum: 1
+          maximum: 100
+        regFee:
+          type: number
+          format: decimal
+          minimum: 0
+    ProfileUpdateCommand:
+      type: object
+      required: [realName]
+      properties:
+        realName:
+          type: string
+          maxLength: 50
+        phone:
+          type: string
+          nullable: true
+          pattern: '^$|^1\d{10}$'
+          description: 为空或省略表示不修改
+        idCard:
+          type: string
+          nullable: true
+          pattern: '^$|^\d{15}$|^\d{17}[\dXx]$'
+          description: 为空或省略表示不修改
+        title:
+          type: string
+          maxLength: 50
+          description: 仅医生可修改
+        specialty:
+          type: string
+          maxLength: 200
+          description: 仅医生可修改
+        introduction:
+          type: string
+          maxLength: 500
+          description: 仅医生可修改
+    PasswordUpdateCommand:
+      type: object
+      required: [oldPassword, newPassword, confirmPassword]
+      properties:
+        oldPassword:
+          type: string
+          minLength: 6
+          maxLength: 50
+        newPassword:
+          type: string
+          minLength: 6
+          maxLength: 50
+        confirmPassword:
+          type: string
+          minLength: 6
+          maxLength: 50
+    Profile:
+      type: object
+      properties:
+        userId:
+          type: integer
+          format: int64
+        username:
+          type: string
+        realName:
+          type: string
+        maskedPhone:
+          type: string
+          nullable: true
+        maskedIdCard:
+          type: string
+          nullable: true
+        roles:
+          type: array
+          items:
+            type: string
+        doctor:
+          $ref: '#/components/schemas/DoctorSelfProfile'
+    DoctorSelfProfile:
+      type: object
+      nullable: true
+      properties:
+        doctorId:
+          type: integer
+          format: int64
+        deptId:
+          type: integer
+          format: int64
+        deptName:
+          type: string
+        title:
+          type: string
+        specialty:
+          type: string
+        introduction:
+          type: string
+    ProfileResult:
+      type: object
+      properties:
+        code:
+          type: integer
+        message:
+          type: string
+        data:
+          $ref: '#/components/schemas/Profile'
+    SystemConfigUpdateCommand:
+      type: object
+      required: [configValue]
+      properties:
+        configValue:
+          type: string
+          maxLength: 255
+    SystemConfig:
+      type: object
+      properties:
+        configKey:
+          type: string
+        configName:
+          type: string
+        configValue:
+          type: string
+        valueType:
+          type: string
+          enum: [STRING, INTEGER, DECIMAL, BOOLEAN]
+        description:
+          type: string
+        updateTime:
+          type: string
+          format: date-time
+    SystemConfigPageResult:
+      type: object
+      properties:
+        code:
+          type: integer
+        message:
+          type: string
+        data:
+          type: object
+          properties:
+            records:
+              type: array
+              items:
+                $ref: '#/components/schemas/SystemConfig'
+            total:
+              type: integer
+              format: int64
+            pageNum:
+              type: integer
+              format: int64
+            pageSize:
+              type: integer
+              format: int64
+            pages:
+              type: integer
+              format: int64
+    OperationLog:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        operatorId:
+          type: integer
+          format: int64
+          nullable: true
+        operatorName:
+          type: string
+        roleCodes:
+          type: string
+        module:
+          type: string
+        action:
+          type: string
+        httpMethod:
+          type: string
+        requestUri:
+          type: string
+        requestParams:
+          type: string
+        ip:
+          type: string
+        success:
+          type: boolean
+        errorMessage:
+          type: string
+        durationMs:
+          type: integer
+          format: int64
+        createTime:
+          type: string
+          format: date-time
+    OperationLogPageResult:
+      type: object
+      properties:
+        code:
+          type: integer
+        message:
+          type: string
+        data:
+          type: object
+          properties:
+            records:
+              type: array
+              items:
+                $ref: '#/components/schemas/OperationLog'
+            total:
+              type: integer
+              format: int64
+            pageNum:
+              type: integer
+              format: int64
+            pageSize:
+              type: integer
+              format: int64
+            pages:
+              type: integer
+              format: int64
     Dept:
       type: object
       properties:

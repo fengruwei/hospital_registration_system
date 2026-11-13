@@ -2,6 +2,7 @@ package com.hospital.registration.schedule.controller;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.hospital.registration.common.api.Result;
+import com.hospital.registration.common.audit.AuditLog;
 import com.hospital.registration.schedule.application.ScheduleApplicationService;
 import com.hospital.registration.schedule.application.dto.PublishScheduleCommand;
 import com.hospital.registration.schedule.domain.entity.Dept;
@@ -44,12 +45,14 @@ public class ScheduleController {
     }
 
     @Operation(summary = "发布排班（管理员）")
+    @AuditLog(module = "排班管理", action = "发布排班")
     @PostMapping("/publish")
     public Result<Long> publish(@Valid @RequestBody PublishScheduleCommand command) {
         return Result.success(scheduleApplicationService.publish(command));
     }
 
     @Operation(summary = "停诊处理（管理员）")
+    @AuditLog(module = "排班管理", action = "停诊处理")
     @PostMapping("/stop/{scheduleId}")
     public Result<Void> stop(@PathVariable Long scheduleId) {
         scheduleApplicationService.stop(scheduleId);

@@ -16,5 +16,13 @@ public interface DoctorRepository {
 
     Doctor findById(Long id);
 
+    /**
+     * 按登录用户 ID 查询医生档案。
+     *
+     * @param userId 登录用户 ID
+     * @return 医生档案
+     */
+    Doctor findByUserId(Long userId);
+
     void save(Doctor doctor);
 }

@@ -98,6 +98,18 @@ const routes = [
         name: 'Statistics',
         component: () => import('../views/admin/Statistics.vue'),
         meta: { title: '统计看板', roles: ['ADMIN'] }
+      },
+      {
+        path: 'system-config',
+        name: 'SystemConfig',
+        component: () => import('../views/admin/SystemConfig.vue'),
+        meta: { title: '系统参数', roles: ['ADMIN'] }
+      },
+      {
+        path: 'operation-log',
+        name: 'OperationLog',
+        component: () => import('../views/admin/OperationLog.vue'),
+        meta: { title: '操作日志', roles: ['ADMIN'] }
       }
     ]
   }

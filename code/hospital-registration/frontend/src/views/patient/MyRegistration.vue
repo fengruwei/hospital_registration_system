@@ -37,7 +37,6 @@
             >
               支付
             </el-button>
-            <el-button v-if="row.status === 1" type="success" size="small" @click="handleCheckIn(row)">报到</el-button>
             <el-button v-if="row.status === 0 || row.status === 1" type="danger" size="small" @click="handleCancel(row)">取消</el-button>
           </template>
         </el-table-column>
@@ -58,7 +57,7 @@
 <script setup>
 import { ref, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { pageRegistration, pay, cancelRegistration, checkIn } from '../../api/registration'
+import { pageRegistration, pay, cancelRegistration } from '../../api/registration'
 import { listDepts, listDoctors } from '../../api/master'
 
 const records = ref([])
@@ -115,12 +114,6 @@ async function handlePay(row) {
   } finally {
     payingId.value = null
   }
-}
-
-async function handleCheckIn(row) {
-  await checkIn(row.id)
-  ElMessage.success('报到成功')
-  loadData()
 }
 
 async function handleCancel(row) {

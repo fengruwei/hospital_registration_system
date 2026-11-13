@@ -34,6 +34,11 @@ public class DoctorRepositoryImpl implements DoctorRepository {
     }
 
     @Override
+    public Doctor findByUserId(Long userId) {
+        return doctorMapper.selectByUserId(userId);
+    }
+
+    @Override
     public void save(Doctor doctor) {
         if (doctor.getId() == null) {
             doctorMapper.insert(doctor);

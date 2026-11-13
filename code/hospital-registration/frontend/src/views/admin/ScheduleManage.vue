@@ -59,8 +59,11 @@
           </template>
         </el-table-column>
         <el-table-column prop="createTime" label="创建时间" width="180" />
-        <el-table-column label="操作" width="120" fixed="right">
+        <el-table-column label="操作" width="170" fixed="right">
           <template #default="{ row }">
+            <el-button v-if="row.status === 0" type="primary" link @click="openEdit(row)">
+              编辑
+            </el-button>
             <el-button v-if="row.status === 0" type="danger" size="small" @click="handleStop(row)">
               停诊
             </el-button>
@@ -80,7 +83,7 @@
     </el-card>
 
     <!-- 发布排班弹窗 -->
-    <el-dialog v-model="dialogVisible" title="发布排班" width="480px">
+    <el-dialog v-model="dialogVisible" :title="dialogTitle" width="min(480px, 92vw)" @closed="resetForm">
       <el-form ref="formRef" :model="form" :rules="rules" label-width="90px">
         <el-form-item label="科室" prop="deptId">
           <el-select v-model="form.deptId" placeholder="选择科室" style="width: 100%" @change="loadDoctors">
@@ -115,17 +118,25 @@
       </el-form>
       <template #footer>
         <el-button @click="dialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="submitting" @click="submitPublish">发布</el-button>
+        <el-button type="primary" :loading="submitting" @click="submitPublish">
+          {{ editingId ? '保存' : '发布' }}
+        </el-button>
       </template>
     </el-dialog>
   </div>
 </template>
 
 <script setup>
-import { ref, reactive, onMounted } from 'vue'
+import { computed, ref, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { listDepts, listDoctors } from '../../api/master'
-import { listAdminSchedules, publishSchedule, stopSchedule } from '../../api/schedule'
+import {
+  listAdminSchedules,
+  publishSchedule,
+  stopSchedule,
+  updateSchedule
+} from '../../api/schedule'
+import { listSystemConfigs } from '../../api/admin'
 
 const depts = ref([])
 const doctors = ref([])
@@ -141,6 +152,10 @@ const total = ref(0)
 const dialogVisible = ref(false)
 const submitting = ref(false)
 const formRef = ref()
+const editingId = ref(null)
+const defaultTotalNum = ref(20)
+const defaultRegFee = ref(20)
+const dialogTitle = computed(() => editingId.value ? '修改排班' : '发布排班')
 
 const form = reactive({
   deptId: null,
@@ -200,12 +215,25 @@ function resetQuery() {
 }
 
 function openPublish() {
+  editingId.value = null
   form.deptId = deptId.value || null
   form.doctorId = null
   form.workDate = workDate.value || new Date(Date.now() + 86400000).toISOString().slice(0, 10)
   form.period = 0
-  form.totalNum = 20
-  form.regFee = 20
+  form.totalNum = defaultTotalNum.value
+  form.regFee = defaultRegFee.value
+  dialogVisible.value = true
+  loadDoctors()
+}
+
+function openEdit(row) {
+  editingId.value = row.id
+  form.deptId = row.deptId
+  form.doctorId = row.doctorId
+  form.workDate = row.workDate
+  form.period = row.period
+  form.totalNum = row.totalNum
+  form.regFee = Number(row.regFee)
   dialogVisible.value = true
   loadDoctors()
 }
@@ -214,13 +242,30 @@ async function submitPublish() {
   await formRef.value.validate()
   submitting.value = true
   try {
-    await publishSchedule(form)
-    ElMessage.success('排班发布成功')
+    if (editingId.value) {
+      await updateSchedule(editingId.value, {
+        deptId: form.deptId,
+        doctorId: form.doctorId,
+        workDate: form.workDate,
+        period: form.period,
+        totalNum: form.totalNum,
+        regFee: form.regFee
+      })
+      ElMessage.success('排班修改成功')
+    } else {
+      await publishSchedule(form)
+      ElMessage.success('排班发布成功')
+    }
     dialogVisible.value = false
     await loadData()
   } finally {
     submitting.value = false
   }
+}
+
+function resetForm() {
+  editingId.value = null
+  formRef.value?.clearValidate()
 }
 
 async function handleStop(row) {
@@ -232,8 +277,21 @@ async function handleStop(row) {
 
 onMounted(async () => {
   await loadDepts()
+  await loadConfigDefaults()
   await loadData()
 })
+
+async function loadConfigDefaults() {
+  const data = await listSystemConfigs({ pageNum: 1, pageSize: 100 })
+  const totalConfig = data.records.find((item) => item.configKey === 'schedule.default-total-num')
+  const feeConfig = data.records.find((item) => item.configKey === 'schedule.default-reg-fee')
+  if (totalConfig) {
+    defaultTotalNum.value = Number(totalConfig.configValue)
+  }
+  if (feeConfig) {
+    defaultRegFee.value = Number(feeConfig.configValue)
+  }
+}
 </script>
 
 <style scoped>

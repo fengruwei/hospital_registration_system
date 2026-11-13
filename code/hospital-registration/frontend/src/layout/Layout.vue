@@ -33,6 +33,10 @@
             </span>
             <template #dropdown>
               <el-dropdown-menu>
+                <el-dropdown-item command="profile">
+                  <el-icon><User /></el-icon>
+                  个人信息
+                </el-dropdown-item>
                 <el-dropdown-item command="logout">退出登录</el-dropdown-item>
               </el-dropdown-menu>
             </template>
@@ -45,17 +49,20 @@
         <router-view />
       </el-main>
     </el-container>
+    <ProfileDialog v-model="profileVisible" />
   </el-container>
 </template>
 
 <script setup>
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useUserStore } from '../store/user'
-import { ArrowDown } from '@element-plus/icons-vue'
+import { ArrowDown, User } from '@element-plus/icons-vue'
+import ProfileDialog from '../components/ProfileDialog.vue'
 
 const userStore = useUserStore()
 const router = useRouter()
+const profileVisible = ref(false)
 
 // 按角色动态生成菜单
 const menus = computed(() => {
@@ -71,13 +78,17 @@ const menus = computed(() => {
     { path: '/doctor-manage', title: '医生管理', icon: '👨‍⚕️', roles: ['ADMIN'] },
     { path: '/dept-manage', title: '科室管理', icon: '🏢', roles: ['ADMIN'] },
     { path: '/schedule-manage', title: '排班管理', icon: '🗓️', roles: ['ADMIN'] },
-    { path: '/statistics', title: '统计看板', icon: '📊', roles: ['ADMIN'] }
+    { path: '/statistics', title: '统计看板', icon: '📊', roles: ['ADMIN'] },
+    { path: '/system-config', title: '系统参数', icon: '⚙️', roles: ['ADMIN'] },
+    { path: '/operation-log', title: '操作日志', icon: '📝', roles: ['ADMIN'] }
   ]
   return all.filter((m) => m.roles.some((r) => userStore.roles.includes(r)))
 })
 
 function handleCommand(command) {
-  if (command === 'logout') {
+  if (command === 'profile') {
+    profileVisible.value = true
+  } else if (command === 'logout') {
     userStore.logout()
     router.push('/login')
   }
