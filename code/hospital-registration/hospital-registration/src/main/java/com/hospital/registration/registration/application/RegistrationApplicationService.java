@@ -2,6 +2,8 @@ package com.hospital.registration.registration.application;
 
 import com.hospital.registration.common.enums.PaymentStatus;
 import com.hospital.registration.common.enums.RegStatus;
+import com.hospital.registration.common.enums.CancelReason;
+import com.hospital.registration.common.enums.ScheduleStatus;
 import com.hospital.registration.common.enums.SourceStatus;
 import com.hospital.registration.common.exception.BizException;
 import com.hospital.registration.common.util.BizUtils;
@@ -91,13 +93,21 @@ public class RegistrationApplicationService {
         if (payment.getStatus() == PaymentStatus.SUCCESS.getCode()) {
             return;
         }
+        Registration reg = registrationMapper.selectById(payment.getRegistrationId());
+        if (reg == null) {
+            throw BizException.of(404, "挂号单不存在");
+        }
+        Schedule schedule = scheduleMapper.selectById(reg.getScheduleId());
+        if (schedule == null || schedule.getStatus() != ScheduleStatus.NORMAL.getCode()) {
+            throw BizException.of(409, "排班已停诊，订单不可支付");
+        }
+
         // 更新支付单
         payment.setStatus(PaymentStatus.SUCCESS.getCode());
         payment.setPayTime(LocalDateTime.now());
         paymentMapper.updateById(payment);
 
         // 状态机流转：待支付 → 待就诊
-        Registration reg = registrationMapper.selectById(payment.getRegistrationId());
         stateMachine.onPaid(reg);
         registrationMapper.updateById(reg);
     }
@@ -115,6 +125,31 @@ public class RegistrationApplicationService {
         registrationMapper.updateById(reg);
         // 释放号源
         sourceLockService.release(reg.getScheduleId(), reg.getSourceId());
+    }
+
+    /**
+     * 停诊取消：将该排班下所有待就诊挂号单迁移为停诊取消。
+     *
+     * @param scheduleId 排班 ID
+     * @return 处理的挂号单数量
+     */
+    @Transactional
+    public int stopBySchedule(Long scheduleId) {
+        java.util.List<Registration> registrations = registrationMapper.selectList(
+                new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<Registration>()
+                        .eq(Registration::getScheduleId, scheduleId)
+                        .in(Registration::getStatus,
+                                RegStatus.PENDING_PAY.getCode(),
+                                RegStatus.PENDING_VISIT.getCode()));
+        for (Registration registration : registrations) {
+            if (registration.getStatus() == RegStatus.PENDING_PAY.getCode()) {
+                stateMachine.onCancelled(registration, CancelReason.DOCTOR_STOPPED);
+            } else {
+                stateMachine.onScheduleStopped(registration);
+            }
+            registrationMapper.updateById(registration);
+        }
+        return registrations.size();
     }
 
     /**

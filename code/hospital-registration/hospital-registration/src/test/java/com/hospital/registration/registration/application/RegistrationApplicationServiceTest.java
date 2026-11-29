@@ -2,6 +2,8 @@ package com.hospital.registration.registration.application;
 
 import com.hospital.registration.common.enums.PaymentStatus;
 import com.hospital.registration.common.enums.RegStatus;
+import com.hospital.registration.common.enums.CancelReason;
+import com.hospital.registration.common.enums.ScheduleStatus;
 import com.hospital.registration.common.exception.BizException;
 import com.hospital.registration.auth.infrastructure.security.LoginUser;
 import com.hospital.registration.auth.infrastructure.security.UserContext;
@@ -79,6 +81,7 @@ class RegistrationApplicationServiceTest {
 
         reg = new Registration();
         reg.setId(10L);
+        reg.setScheduleId(1L);
         reg.setStatus(RegStatus.PENDING_PAY.getCode());
     }
 
@@ -92,12 +95,31 @@ class RegistrationApplicationServiceTest {
     void pay_success() {
         when(paymentMapper.selectOne(any())).thenReturn(payment);
         when(registrationMapper.selectById(10L)).thenReturn(reg);
+        Schedule schedule = new Schedule();
+        schedule.setId(1L);
+        schedule.setStatus(ScheduleStatus.NORMAL.getCode());
+        when(scheduleMapper.selectById(1L)).thenReturn(schedule);
 
         service.pay("TEST_OUT_TRADE_NO");
 
         assertEquals(PaymentStatus.SUCCESS.getCode(), payment.getStatus());
         verify(stateMachine).onPaid(reg);
         verify(registrationMapper).updateById(reg);
+    }
+
+    @Test
+    @DisplayName("排班停诊后拒绝支付")
+    void pay_rejectsStoppedSchedule() {
+        when(paymentMapper.selectOne(any())).thenReturn(payment);
+        when(registrationMapper.selectById(10L)).thenReturn(reg);
+        Schedule schedule = new Schedule();
+        schedule.setId(1L);
+        schedule.setStatus(ScheduleStatus.STOPPED.getCode());
+        when(scheduleMapper.selectById(1L)).thenReturn(schedule);
+
+        assertThrows(BizException.class, () -> service.pay("TEST_OUT_TRADE_NO"));
+        verify(paymentMapper, never()).updateById(any());
+        verify(stateMachine, never()).onPaid(any());
     }
 
     @Test
@@ -158,5 +180,37 @@ class RegistrationApplicationServiceTest {
 
         assertThrows(BizException.class, () -> service.checkIn(10L));
         verify(stateMachine, never()).onCheckIn(any());
+    }
+
+    @Test
+    @DisplayName("排班停诊：待就诊挂号单迁移为停诊取消")
+    void stopBySchedule_transitionsPendingVisit() {
+        reg.setId(21L);
+        reg.setScheduleId(8L);
+        reg.setStatus(RegStatus.PENDING_VISIT.getCode());
+        when(registrationMapper.selectList(any()))
+                .thenReturn(java.util.List.of(reg));
+
+        int count = service.stopBySchedule(8L);
+
+        assertEquals(1, count);
+        verify(stateMachine).onScheduleStopped(reg);
+        verify(registrationMapper).updateById(reg);
+    }
+
+    @Test
+    @DisplayName("排班停诊：待支付挂号单按用户取消状态关闭并记录停诊原因")
+    void stopBySchedule_cancelsPendingPay() {
+        reg.setId(22L);
+        reg.setScheduleId(8L);
+        reg.setStatus(RegStatus.PENDING_PAY.getCode());
+        when(registrationMapper.selectList(any()))
+                .thenReturn(java.util.List.of(reg));
+
+        int count = service.stopBySchedule(8L);
+
+        assertEquals(1, count);
+        verify(stateMachine).onCancelled(reg, CancelReason.DOCTOR_STOPPED);
+        verify(registrationMapper).updateById(reg);
     }
 }

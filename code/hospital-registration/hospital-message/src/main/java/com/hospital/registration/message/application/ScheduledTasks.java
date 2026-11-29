@@ -6,6 +6,7 @@ import com.hospital.registration.auth.application.SystemConfigApplicationService
 import com.hospital.registration.auth.domain.model.SystemConfigKey;
 import com.hospital.registration.common.enums.MessageType;
 import com.hospital.registration.common.enums.RegStatus;
+import com.hospital.registration.common.enums.CancelReason;
 import com.hospital.registration.registration.domain.entity.Registration;
 import com.hospital.registration.registration.domain.service.RegistrationStateMachine;
 import com.hospital.registration.registration.infrastructure.mapper.RegistrationMapper;
@@ -82,7 +83,7 @@ public class ScheduledTasks {
                         .lt(Registration::getCreateTime, deadline));
         for (Registration reg : regs) {
             try {
-                stateMachine.onCancelled(reg);
+                stateMachine.onCancelled(reg, CancelReason.PAYMENT_TIMEOUT);
                 registrationMapper.updateById(reg);
             } catch (Exception e) {
                 log.warn("关单失败 regId={}: {}", reg.getId(), e.getMessage());
@@ -92,14 +93,14 @@ public class ScheduledTasks {
     }
 
     /**
-     * 爽约标记：每天 12:30 扫描已报到但就诊日已过仍未完成的挂号单，标记爽约。
+     * 爽约标记：每天 12:30 扫描待就诊但就诊日已过仍未报到的挂号单，标记爽约。
      */
     @Scheduled(cron = "0 30 12 * * ?")
     public void markNoShow() {
-        // 查询已报到状态的挂号单
+        // 查询待就诊状态的挂号单
         List<Registration> regs = registrationMapper.selectList(
                 new LambdaQueryWrapper<Registration>()
-                        .eq(Registration::getStatus, RegStatus.CHECKED_IN.getCode()));
+                        .eq(Registration::getStatus, RegStatus.PENDING_VISIT.getCode()));
         int count = 0;
         for (Registration reg : regs) {
             Schedule schedule = scheduleMapper.selectById(reg.getScheduleId());

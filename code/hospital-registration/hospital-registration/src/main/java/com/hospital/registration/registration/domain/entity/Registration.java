@@ -37,6 +37,9 @@ public class Registration {
     /** 状态（0待支付/1待就诊/2已报到/3已完成/4已取消/5停诊取消/6爽约） */
     private Integer status;
 
+    /** 取消原因（USER_CANCELLED/PAYMENT_TIMEOUT/DOCTOR_STOPPED） */
+    private String cancelReason;
+
     /** 挂号费金额 */
     private BigDecimal amount;
 

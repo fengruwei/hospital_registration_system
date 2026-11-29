@@ -1,6 +1,7 @@
 package com.hospital.registration.registration.domain.service;
 
 import com.hospital.registration.common.enums.RegStatus;
+import com.hospital.registration.common.enums.CancelReason;
 import com.hospital.registration.common.exception.BizException;
 import com.hospital.registration.registration.domain.entity.Registration;
 import org.junit.jupiter.api.BeforeEach;
@@ -50,6 +51,7 @@ class RegistrationStateMachineTest {
         Registration r = reg(RegStatus.PENDING_PAY.getCode());
         stateMachine.onCancelled(r);
         assertEquals(RegStatus.CANCELLED.getCode(), r.getStatus());
+        assertEquals(CancelReason.USER_CANCELLED.getCode(), r.getCancelReason());
     }
 
     @Test
@@ -91,11 +93,18 @@ class RegistrationStateMachineTest {
     }
 
     @Test
-    @DisplayName("爽约：已报到 → 爽约")
+    @DisplayName("爽约：待就诊 → 爽约")
     void onNoShow_success() {
-        Registration r = reg(RegStatus.CHECKED_IN.getCode());
+        Registration r = reg(RegStatus.PENDING_VISIT.getCode());
         stateMachine.onNoShow(r);
         assertEquals(RegStatus.NO_SHOW.getCode(), r.getStatus());
+    }
+
+    @Test
+    @DisplayName("爽约：已报到状态应拦截")
+    void onNoShow_illegal() {
+        Registration r = reg(RegStatus.CHECKED_IN.getCode());
+        assertThrows(BizException.class, () -> stateMachine.onNoShow(r));
     }
 
     @Test
@@ -104,6 +113,14 @@ class RegistrationStateMachineTest {
         Registration r = reg(RegStatus.PENDING_VISIT.getCode());
         stateMachine.onScheduleStopped(r);
         assertEquals(RegStatus.CANCELLED_STOP.getCode(), r.getStatus());
+        assertEquals(CancelReason.DOCTOR_STOPPED.getCode(), r.getCancelReason());
+    }
+
+    @Test
+    @DisplayName("停诊取消：待支付状态应拦截")
+    void onScheduleStopped_fromPendingPay_illegal() {
+        Registration r = reg(RegStatus.PENDING_PAY.getCode());
+        assertThrows(BizException.class, () -> stateMachine.onScheduleStopped(r));
     }
 
     @Test
