@@ -18,7 +18,11 @@ public interface MessageCampaignRepository {
 
     List<MessageTargetView> listActivePatients();
 
+    List<MessageTargetView> listActiveDoctors();
+
     boolean isActivePatient(Long userId);
+
+    boolean isActiveDoctor(Long userId);
 
     void fanOut(MessageCampaign campaign);
 

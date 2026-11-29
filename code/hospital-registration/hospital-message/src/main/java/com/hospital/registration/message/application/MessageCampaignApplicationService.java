@@ -40,6 +40,15 @@ public class MessageCampaignApplicationService {
     }
 
     /**
+     * 查询可作为公告目标的医生。
+     *
+     * @return 医生列表
+     */
+    public List<MessageTargetView> listDoctors() {
+        return messageCampaignRepository.listActiveDoctors();
+    }
+
+    /**
      * 创建公告草稿。
      */
     @Transactional
@@ -129,6 +138,13 @@ public class MessageCampaignApplicationService {
             if (!messageCampaignRepository.isActivePatient(command.getTargetUserId())) {
                 throw BizException.of(409, "指定用户不是有效患者");
             }
+        } else if (targetType == MessageTargetType.SPECIFIED_DOCTOR) {
+            if (command.getTargetUserId() == null) {
+                throw BizException.of(400, "请选择指定医生");
+            }
+            if (!messageCampaignRepository.isActiveDoctor(command.getTargetUserId())) {
+                throw BizException.of(409, "指定用户不是有效医生");
+            }
         } else {
             command.setTargetUserId(null);
         }
@@ -140,6 +156,11 @@ public class MessageCampaignApplicationService {
                 && (campaign.getTargetUserId() == null
                 || !messageCampaignRepository.isActivePatient(campaign.getTargetUserId()))) {
             throw BizException.of(409, "公告目标患者已失效");
+        }
+        if (targetType == MessageTargetType.SPECIFIED_DOCTOR
+                && (campaign.getTargetUserId() == null
+                || !messageCampaignRepository.isActiveDoctor(campaign.getTargetUserId()))) {
+            throw BizException.of(409, "公告目标医生已失效");
         }
     }
 }

@@ -19,6 +19,7 @@ import java.util.Map;
 public class StatisticsApplicationService {
 
     private final StatDailyMapper statDailyMapper;
+    private final StatisticsAggregationApplicationService statisticsAggregationApplicationService;
 
     /**
      * 统计看板数据（四维：挂号量/接诊量/爽约率/收入）。
@@ -26,6 +27,9 @@ public class StatisticsApplicationService {
     public Map<String, Object> dashboard(LocalDate start, LocalDate end) {
         LocalDate startTime = start;
         LocalDate endTime = end.plusDays(1);
+        if (statDailyMapper.countRange(startTime, endTime) == 0) {
+            statisticsAggregationApplicationService.rebuild(startTime, endTime);
+        }
         Map<String, Object> result = new HashMap<>();
 
         // 1. 科室挂号量

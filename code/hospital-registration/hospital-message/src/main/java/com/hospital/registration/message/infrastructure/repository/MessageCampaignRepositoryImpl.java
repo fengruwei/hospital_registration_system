@@ -50,8 +50,18 @@ public class MessageCampaignRepositoryImpl implements MessageCampaignRepository 
     }
 
     @Override
+    public List<MessageTargetView> listActiveDoctors() {
+        return recipientMapper.selectActiveDoctors();
+    }
+
+    @Override
     public boolean isActivePatient(Long userId) {
         return recipientMapper.countActivePatient(userId) > 0;
+    }
+
+    @Override
+    public boolean isActiveDoctor(Long userId) {
+        return recipientMapper.countActiveDoctor(userId) > 0;
     }
 
     @Override
@@ -59,6 +69,10 @@ public class MessageCampaignRepositoryImpl implements MessageCampaignRepository 
         List<Long> userIds;
         if (campaign.getTargetType() == MessageTargetType.ALL_PATIENTS.getCode()) {
             userIds = recipientMapper.selectActivePatients().stream()
+                    .map(MessageTargetView::getId)
+                    .toList();
+        } else if (campaign.getTargetType() == MessageTargetType.ALL_DOCTORS.getCode()) {
+            userIds = recipientMapper.selectActiveDoctors().stream()
                     .map(MessageTargetView::getId)
                     .toList();
         } else {

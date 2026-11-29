@@ -5,6 +5,7 @@ import com.hospital.registration.common.enums.RegStatus;
 import com.hospital.registration.common.enums.CancelReason;
 import com.hospital.registration.common.enums.ScheduleStatus;
 import com.hospital.registration.common.enums.SourceStatus;
+import com.hospital.registration.common.event.PaymentSucceededEvent;
 import com.hospital.registration.common.exception.BizException;
 import com.hospital.registration.common.util.BizUtils;
 import com.hospital.registration.registration.application.dto.CreateRegistrationCommand;
@@ -19,6 +20,7 @@ import com.hospital.registration.schedule.domain.entity.Schedule;
 import com.hospital.registration.schedule.infrastructure.mapper.ScheduleMapper;
 import com.hospital.registration.schedule.infrastructure.mapper.SourceMapper;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -39,6 +41,7 @@ public class RegistrationApplicationService {
     private final SourceLockService sourceLockService;
     private final RegistrationStateMachine stateMachine;
     private final RegistrationUsageRepository registrationUsageRepository;
+    private final ApplicationEventPublisher eventPublisher;
 
     /**
      * 创建挂号：锁定号源 + 创建挂号单（待支付）+ 创建支付单。
@@ -110,6 +113,8 @@ public class RegistrationApplicationService {
         // 状态机流转：待支付 → 待就诊
         stateMachine.onPaid(reg);
         registrationMapper.updateById(reg);
+        eventPublisher.publishEvent(new PaymentSucceededEvent(
+                reg.getUserId(), reg.getId(), reg.getOrderNo(), reg.getAmount()));
     }
 
     /**
@@ -167,15 +172,32 @@ public class RegistrationApplicationService {
     }
 
     /**
-     * 就诊完成：已报到 → 已完成。
+     * 获取可完成就诊的挂号单并校验医生归属。
+     *
+     * @param registrationId 挂号单 ID
+     * @return 已报到且属于当前医生的挂号单
      */
-    @Transactional
-    public void complete(Long registrationId) {
+    public Registration requireForVisitCompletion(Long registrationId) {
         Registration reg = registrationMapper.selectById(registrationId);
         if (reg == null) {
             throw BizException.of(404, "挂号单不存在");
         }
         requireDoctorOwnership(reg);
+        if (reg.getStatus() == null
+                || reg.getStatus() != RegStatus.CHECKED_IN.getCode()) {
+            throw BizException.of(409, "仅已报到状态可完成就诊");
+        }
+        return reg;
+    }
+
+    /**
+     * 就诊完成：已报到 → 已完成。
+     *
+     * @param registrationId 挂号单 ID
+     */
+    @Transactional
+    public void complete(Long registrationId) {
+        Registration reg = requireForVisitCompletion(registrationId);
         stateMachine.onCompleted(reg);
         registrationMapper.updateById(reg);
     }

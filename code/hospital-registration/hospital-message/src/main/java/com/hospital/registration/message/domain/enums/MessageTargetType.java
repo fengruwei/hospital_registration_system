@@ -11,7 +11,9 @@ import java.util.Arrays;
 public enum MessageTargetType {
 
     ALL_PATIENTS(0, "全部患者"),
-    SPECIFIED_PATIENT(1, "指定患者");
+    SPECIFIED_PATIENT(1, "指定患者"),
+    ALL_DOCTORS(2, "全部医生"),
+    SPECIFIED_DOCTOR(3, "指定医生");
 
     private final int code;
 

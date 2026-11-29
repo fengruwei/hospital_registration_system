@@ -64,14 +64,6 @@ public class RegistrationController {
         return Result.success();
     }
 
-    @Operation(summary = "就诊完成")
-    @AuditLog(module = "接诊", action = "完成就诊")
-    @PostMapping("/complete/{id}")
-    public Result<Void> complete(@PathVariable Long id) {
-        registrationApplicationService.complete(id);
-        return Result.success();
-    }
-
     @Operation(summary = "按订单号查询挂号单")
     @GetMapping("/order/{orderNo}")
     public Result<Registration> getByOrderNo(@PathVariable String orderNo) {

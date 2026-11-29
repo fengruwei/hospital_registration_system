@@ -3,7 +3,7 @@ package com.hospital.registration.message.domain.model;
 import lombok.Data;
 
 /**
- * 公告可指定的患者视图。
+ * 公告可指定的接收对象视图。
  */
 @Data
 public class MessageTargetView {

@@ -30,4 +30,26 @@ public interface RegistrationMapper extends BaseMapper<Registration> {
     long countBlockingByScheduleId(@Param("scheduleId") Long scheduleId,
                                    @Param("cancelledStatus") int cancelledStatus,
                                    @Param("cancelledStopStatus") int cancelledStopStatus);
+
+    /**
+     * 查询因医生停诊而关闭的挂号单，供消息通知使用。
+     *
+     * @param scheduleId 排班 ID
+     * @param cancelReason 取消原因
+     * @param cancelledStatus 已取消状态
+     * @param cancelledStopStatus 停诊取消状态
+     * @return 待通知挂号单
+     */
+    @Select("""
+            SELECT *
+            FROM t_registration
+            WHERE schedule_id = #{scheduleId}
+              AND cancel_reason = #{cancelReason}
+              AND status IN (#{cancelledStatus}, #{cancelledStopStatus})
+            """)
+    java.util.List<Registration> selectStoppedBySchedule(
+            @Param("scheduleId") Long scheduleId,
+            @Param("cancelReason") String cancelReason,
+            @Param("cancelledStatus") int cancelledStatus,
+            @Param("cancelledStopStatus") int cancelledStopStatus);
 }

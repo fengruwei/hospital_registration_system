@@ -27,11 +27,8 @@
             <el-button v-if="row.status === 1" type="success" size="small" @click="handleCheckIn(row)">
               报到
             </el-button>
-            <el-button v-if="row.status === 2" type="primary" size="small" @click="openRecord(row)">
-              就诊登记
-            </el-button>
-            <el-button v-if="row.status === 2" type="success" size="small" @click="handleComplete(row)">
-              完成
+            <el-button v-if="row.status === 2" type="success" size="small" @click="openRecord(row)">
+              登记并完成
             </el-button>
           </template>
         </el-table-column>
@@ -48,7 +45,7 @@
     </el-card>
 
     <!-- 就诊登记弹窗 -->
-    <el-dialog v-model="dialogVisible" title="就诊登记" width="560px">
+    <el-dialog v-model="dialogVisible" title="就诊登记并完成" width="560px">
       <el-form ref="formRef" :model="form" :rules="rules" label-width="80px">
         <el-form-item label="诊断结果" prop="diagnosis">
           <el-input v-model="form.diagnosis" type="textarea" :rows="3" placeholder="请输入诊断结果" />
@@ -68,8 +65,8 @@
 <script setup>
 import { ref, reactive, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
-import { pageRegistration, completeRegistration, checkIn } from '../../api/registration'
-import { recordVisit } from '../../api/visit'
+import { pageRegistration, checkIn } from '../../api/registration'
+import { completeVisit } from '../../api/visit'
 import { useUserStore } from '../../store/user'
 
 const userStore = useUserStore()
@@ -119,25 +116,17 @@ async function submitRecord() {
   await formRef.value.validate()
   submitting.value = true
   try {
-    await recordVisit({
+    await completeVisit({
       registrationId: currentReg.value.id,
-      patientId: currentReg.value.userId,
-      doctorId: currentReg.value.doctorId,
       diagnosis: form.diagnosis,
       prescription: form.prescription
     })
-    ElMessage.success('就诊登记成功')
+    ElMessage.success('就诊记录已归档')
     dialogVisible.value = false
     loadData()
   } finally {
     submitting.value = false
   }
-}
-
-async function handleComplete(row) {
-  await completeRegistration(row.id)
-  ElMessage.success('就诊完成')
-  loadData()
 }
 
 async function handleCheckIn(row) {

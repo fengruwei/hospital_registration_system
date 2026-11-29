@@ -58,6 +58,30 @@ class MessageCampaignApplicationServiceTest {
     }
 
     @Test
+    @DisplayName("创建公告时可以指定医生")
+    void create_specifiedDoctor_success() {
+        when(currentUserProvider.currentUserId()).thenReturn(9L);
+        when(messageCampaignRepository.isActiveDoctor(2L)).thenReturn(true);
+        org.mockito.Mockito.doAnswer(invocation -> {
+            MessageCampaign campaign = invocation.getArgument(0);
+            campaign.setId(12L);
+            return null;
+        }).when(messageCampaignRepository).save(any(MessageCampaign.class));
+
+        MessageCampaignCommand command = new MessageCampaignCommand();
+        command.setTitle("医生通知");
+        command.setContent("测试内容");
+        command.setTargetType(MessageTargetType.SPECIFIED_DOCTOR.getCode());
+        command.setTargetUserId(2L);
+
+        Long id = service.create(command);
+
+        assertEquals(12L, id);
+        verify(messageCampaignRepository).isActiveDoctor(2L);
+        verify(messageCampaignRepository).save(any(MessageCampaign.class));
+    }
+
+    @Test
     @DisplayName("发布草稿后写入收件箱")
     void publish_success() {
         MessageCampaign campaign = draftCampaign();

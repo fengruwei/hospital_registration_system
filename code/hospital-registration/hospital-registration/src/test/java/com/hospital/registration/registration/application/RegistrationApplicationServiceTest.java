@@ -4,6 +4,7 @@ import com.hospital.registration.common.enums.PaymentStatus;
 import com.hospital.registration.common.enums.RegStatus;
 import com.hospital.registration.common.enums.CancelReason;
 import com.hospital.registration.common.enums.ScheduleStatus;
+import com.hospital.registration.common.event.PaymentSucceededEvent;
 import com.hospital.registration.common.exception.BizException;
 import com.hospital.registration.auth.infrastructure.security.LoginUser;
 import com.hospital.registration.auth.infrastructure.security.UserContext;
@@ -27,6 +28,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.ArgumentCaptor;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -64,6 +66,9 @@ class RegistrationApplicationServiceTest {
 
     @Mock
     private RegistrationUsageRepository registrationUsageRepository;
+
+    @Mock
+    private ApplicationEventPublisher eventPublisher;
 
     @InjectMocks
     private RegistrationApplicationService service;
@@ -105,6 +110,7 @@ class RegistrationApplicationServiceTest {
         assertEquals(PaymentStatus.SUCCESS.getCode(), payment.getStatus());
         verify(stateMachine).onPaid(reg);
         verify(registrationMapper).updateById(reg);
+        verify(eventPublisher).publishEvent(any(PaymentSucceededEvent.class));
     }
 
     @Test

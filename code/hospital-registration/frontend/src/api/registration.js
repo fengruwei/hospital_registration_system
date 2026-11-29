@@ -20,11 +20,6 @@ export function checkIn(id) {
   return request.post(`/registration/checkin/${id}`)
 }
 
-// 就诊完成
-export function completeRegistration(id) {
-  return request.post(`/registration/complete/${id}`)
-}
-
 // 分页查询挂号单
 export function pageRegistration(params) {
   return request.get('/registration/page', { params })

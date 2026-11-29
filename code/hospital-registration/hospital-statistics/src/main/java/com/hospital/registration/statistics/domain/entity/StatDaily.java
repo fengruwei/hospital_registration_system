@@ -31,6 +31,9 @@ public class StatDaily {
     /** 挂号量 */
     private Integer regCount;
 
+    /** 接诊量（已报到+已完成） */
+    private Integer visitCount;
+
     /** 取消量 */
     private Integer cancelCount;
 

@@ -4,7 +4,6 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.hospital.registration.common.api.PageResult;
 import com.hospital.registration.common.exception.BizException;
-import com.hospital.registration.visit.application.dto.RecordVisitCommand;
 import com.hospital.registration.visit.domain.entity.VisitRecord;
 import com.hospital.registration.visit.infrastructure.mapper.VisitRecordMapper;
 import lombok.RequiredArgsConstructor;
@@ -27,19 +26,20 @@ public class VisitApplicationService {
      * 就诊结果登记（医生）。
      */
     @Transactional
-    public void record(RecordVisitCommand command) {
+    public void record(Long registrationId, Long patientId, Long doctorId,
+                       String diagnosis, String prescription) {
         // 一个挂号单只能产生一条就诊记录
         long exist = visitRecordMapper.selectCount(new LambdaQueryWrapper<VisitRecord>()
-                .eq(VisitRecord::getRegistrationId, command.getRegistrationId()));
+                .eq(VisitRecord::getRegistrationId, registrationId));
         if (exist > 0) {
             throw BizException.of(409, "该挂号单已有就诊记录");
         }
         VisitRecord record = new VisitRecord();
-        record.setRegistrationId(command.getRegistrationId());
-        record.setPatientId(command.getPatientId());
-        record.setDoctorId(command.getDoctorId());
-        record.setDiagnosis(command.getDiagnosis());
-        record.setPrescription(command.getPrescription());
+        record.setRegistrationId(registrationId);
+        record.setPatientId(patientId);
+        record.setDoctorId(doctorId);
+        record.setDiagnosis(diagnosis);
+        record.setPrescription(prescription);
         record.setVisitTime(LocalDateTime.now());
         visitRecordMapper.insert(record);
     }

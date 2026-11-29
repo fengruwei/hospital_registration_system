@@ -35,6 +35,9 @@ public class SecurityConfig {
                         .requestMatchers("/api/auth/login", "/api/auth/register").permitAll()
                         .requestMatchers("/swagger-ui/**", "/v3/api-docs/**", "/swagger-ui.html").permitAll()
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
+                        .requestMatchers("/api/statistics/**").hasRole("ADMIN")
+                        .requestMatchers("/api/visit/complete").hasRole("DOCTOR")
+                        .requestMatchers("/api/visit/**", "/api/message/**").authenticated()
                         .requestMatchers("/api/schedule/publish", "/api/schedule/stop/**").hasRole("ADMIN")
                         .anyRequest().permitAll() // 业务接口内部通过 UserContext 自行校验，简化示例
                 )

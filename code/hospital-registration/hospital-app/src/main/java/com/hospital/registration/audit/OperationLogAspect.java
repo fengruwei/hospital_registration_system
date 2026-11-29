@@ -36,7 +36,7 @@ public class OperationLogAspect {
     private static final int MAX_ERROR_LENGTH = 1000;
 
     private static final Pattern SENSITIVE_JSON_PATTERN = Pattern.compile(
-            "(\"(?:password|oldPassword|newPassword|confirmPassword|phone|idCard)\"\\s*:\\s*)\"[^\"]*\"",
+            "(\"(?:password|oldPassword|newPassword|confirmPassword|phone|idCard|diagnosis|prescription)\"\\s*:\\s*)\"[^\"]*\"",
             Pattern.CASE_INSENSITIVE);
 
     private final OperationLogApplicationService operationLogApplicationService;

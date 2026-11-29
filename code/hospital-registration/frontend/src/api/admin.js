@@ -43,6 +43,10 @@ export function listMessagePatients() {
   return request.get('/admin/messages/patients')
 }
 
+export function listMessageDoctors() {
+  return request.get('/admin/messages/doctors')
+}
+
 export function createMessageCampaign(data) {
   return request.post('/admin/messages', data)
 }

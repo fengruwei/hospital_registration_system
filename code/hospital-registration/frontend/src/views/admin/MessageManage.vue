@@ -59,20 +59,22 @@
           <el-radio-group v-model="form.targetType">
             <el-radio :value="0">全部患者</el-radio>
             <el-radio :value="1">指定患者</el-radio>
+            <el-radio :value="2">全部医生</el-radio>
+            <el-radio :value="3">指定医生</el-radio>
           </el-radio-group>
         </el-form-item>
-        <el-form-item v-if="form.targetType === 1" label="指定患者" prop="targetUserId">
+        <el-form-item v-if="form.targetType === 1 || form.targetType === 3" label="指定接收人" prop="targetUserId">
           <el-select
             v-model="form.targetUserId"
             filterable
-            placeholder="请选择患者"
+            :placeholder="form.targetType === 1 ? '请选择患者' : '请选择医生'"
             style="width: 100%"
           >
             <el-option
-              v-for="patient in patients"
-              :key="patient.id"
-              :label="`${patient.realName || patient.username}（${patient.username}）`"
-              :value="patient.id"
+              v-for="recipient in form.targetType === 1 ? patients : doctors"
+              :key="recipient.id"
+              :label="`${recipient.realName || recipient.username}（${recipient.username}）`"
+              :value="recipient.id"
             />
           </el-select>
         </el-form-item>
@@ -91,6 +93,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   listAdminMessages,
   listMessagePatients,
+  listMessageDoctors,
   createMessageCampaign,
   updateMessageCampaign,
   publishMessageCampaign,
@@ -99,6 +102,7 @@ import {
 
 const campaigns = ref([])
 const patients = ref([])
+const doctors = ref([])
 const loading = ref(false)
 const dialogVisible = ref(false)
 const submitting = ref(false)
@@ -127,7 +131,10 @@ function statusTag(status) {
 }
 
 function targetText(row) {
-  return row.targetType === 0 ? '全部患者' : (row.targetName || `患者${row.targetUserId}`)
+  const targetLabels = { 0: '全部患者', 2: '全部医生' }
+  if (targetLabels[row.targetType]) return targetLabels[row.targetType]
+  const entity = row.targetType === 1 ? '患者' : '医生'
+  return row.targetName || `${entity}${row.targetUserId}`
 }
 
 async function loadData() {
@@ -141,6 +148,10 @@ async function loadData() {
 
 async function loadPatients() {
   patients.value = await listMessagePatients()
+}
+
+async function loadDoctors() {
+  doctors.value = await listMessageDoctors()
 }
 
 function openCreate() {
@@ -168,8 +179,8 @@ function resetForm() {
 
 async function submitForm() {
   await formRef.value.validate()
-  if (form.targetType === 1 && !form.targetUserId) {
-    ElMessage.warning('请选择指定患者')
+  if ((form.targetType === 1 || form.targetType === 3) && !form.targetUserId) {
+    ElMessage.warning(form.targetType === 1 ? '请选择指定患者' : '请选择指定医生')
     return
   }
   submitting.value = true
@@ -178,7 +189,7 @@ async function submitForm() {
       title: form.title,
       content: form.content,
       targetType: form.targetType,
-      targetUserId: form.targetType === 1 ? form.targetUserId : null
+      targetUserId: form.targetType === 1 || form.targetType === 3 ? form.targetUserId : null
     }
     if (editingId.value) {
       await updateMessageCampaign(editingId.value, payload)
@@ -218,6 +229,7 @@ async function handleWithdraw(row) {
 
 onMounted(async () => {
   await loadPatients()
+  await loadDoctors()
   await loadData()
 })
 </script>

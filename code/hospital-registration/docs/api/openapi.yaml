@@ -351,6 +351,24 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/VoidResult'
+  /api/visit/complete:
+    post:
+      tags: [就诊记录]
+      summary: 登记就诊记录并完成挂号单
+      description: 仅该挂号单所属医生可操作，挂号单必须处于已报到状态。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CompleteVisitCommand'
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VoidResult'
   /api/admin/messages:
     get:
       tags: [管理员公告]
@@ -382,6 +400,17 @@ paths:
     get:
       tags: [管理员公告]
       summary: 查询可指定的患者
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageTargetListResult'
+  /api/admin/messages/doctors:
+    get:
+      tags: [管理员公告]
+      summary: 查询可指定的医生
       responses:
         '200':
           description: 成功
@@ -597,6 +626,19 @@ components:
           type: string
           minLength: 6
           maxLength: 50
+    CompleteVisitCommand:
+      type: object
+      required: [registrationId, diagnosis]
+      properties:
+        registrationId:
+          type: integer
+          format: int64
+        diagnosis:
+          type: string
+          maxLength: 5000
+        prescription:
+          type: string
+          maxLength: 5000
     Profile:
       type: object
       properties:
@@ -865,8 +907,8 @@ components:
           maxLength: 5000
         targetType:
           type: integer
-          enum: [0, 1]
-          description: 0 全部患者，1 指定患者
+          enum: [0, 1, 2, 3]
+          description: 0 全部患者，1 指定患者，2 全部医生，3 指定医生
         targetUserId:
           type: integer
           format: int64

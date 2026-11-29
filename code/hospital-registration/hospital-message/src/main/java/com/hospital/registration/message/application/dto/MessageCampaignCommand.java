@@ -23,9 +23,9 @@ public class MessageCampaignCommand {
 
     @NotNull(message = "公告目标类型不能为空")
     @Min(value = 0, message = "公告目标类型非法")
-    @Max(value = 1, message = "公告目标类型非法")
+    @Max(value = 3, message = "公告目标类型非法")
     private Integer targetType;
 
-    /** 指定患者时必填 */
+    /** 指定患者或指定医生时必填 */
     private Long targetUserId;
 }

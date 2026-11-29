@@ -43,6 +43,12 @@ public class AdminMessageController {
         return Result.success(messageCampaignApplicationService.listPatients());
     }
 
+    @Operation(summary = "查询可作为公告目标的医生（管理员）")
+    @GetMapping("/doctors")
+    public Result<List<MessageTargetView>> listDoctors() {
+        return Result.success(messageCampaignApplicationService.listDoctors());
+    }
+
     @Operation(summary = "创建公告草稿（管理员）")
     @AuditLog(module = "公告管理", action = "创建公告")
     @PostMapping
