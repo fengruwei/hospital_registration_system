@@ -1,14 +1,12 @@
 package com.hospital.registration.message.application;
 
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import com.hospital.registration.auth.infrastructure.security.LoginUser;
-import com.hospital.registration.auth.infrastructure.security.UserContext;
+import com.hospital.registration.auth.domain.model.CurrentUser;
+import com.hospital.registration.auth.domain.repository.CurrentUserProvider;
 import com.hospital.registration.common.api.PageResult;
 import com.hospital.registration.common.enums.MessageType;
 import com.hospital.registration.common.exception.BizException;
 import com.hospital.registration.message.domain.entity.Message;
-import com.hospital.registration.message.infrastructure.mapper.MessageMapper;
+import com.hospital.registration.message.domain.repository.MessageRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -19,7 +17,8 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 public class MessageApplicationService {
 
-    private final MessageMapper messageMapper;
+    private final MessageRepository messageRepository;
+    private final CurrentUserProvider currentUserProvider;
 
     /**
      * 发送站内消息。
@@ -45,31 +44,25 @@ public class MessageApplicationService {
         message.setTitle(title);
         message.setContent(content);
         message.setReadFlag(0);
-        messageMapper.insertIfAbsent(message);
+        messageRepository.insertIfAbsent(message);
     }
 
     /**
      * 分页查询当前用户的消息（行级隔离自动生效）。
      */
     public PageResult<Message> page(long pageNum, long pageSize, Integer readFlag) {
-        LambdaQueryWrapper<Message> wrapper = new LambdaQueryWrapper<>();
-        if (readFlag != null) {
-            wrapper.eq(Message::getReadFlag, readFlag);
-        }
-        wrapper.orderByDesc(Message::getCreateTime);
-        Page<Message> page = messageMapper.selectPage(new Page<>(pageNum, pageSize), wrapper);
-        return PageResult.of(page.getRecords(), page.getTotal(), page.getCurrent(), page.getSize());
+        return messageRepository.page(pageNum, pageSize, readFlag);
     }
 
     /**
      * 标记消息已读。
      */
     public void markRead(Long messageId) {
-        LoginUser loginUser = UserContext.get();
-        if (loginUser == null || loginUser.getUserId() == null) {
+        CurrentUser currentUser = currentUserProvider.currentUser();
+        if (currentUser == null || currentUser.userId() == null) {
             throw BizException.of(401, "未登录");
         }
-        int affected = messageMapper.markRead(messageId, loginUser.getUserId());
+        int affected = messageRepository.markRead(messageId, currentUser.userId());
         if (affected == 0) {
             throw BizException.of(404, "消息不存在或无权操作");
         }

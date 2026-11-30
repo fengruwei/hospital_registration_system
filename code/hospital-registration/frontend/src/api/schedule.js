@@ -5,6 +5,14 @@ export function listSchedule(deptId, workDate) {
   return request.get('/schedule/list', { params: { deptId, workDate } })
 }
 
+export function getScheduleAvailability(scheduleId) {
+  return request.get(`/schedule/${scheduleId}/availability`)
+}
+
+export function listAvailableSources(scheduleId) {
+  return request.get(`/schedule/${scheduleId}/sources`)
+}
+
 // 管理员查询全部排班
 export function listAdminSchedules(params) {
   return request.get('/admin/schedules', { params })

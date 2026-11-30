@@ -13,18 +13,18 @@
   框架依赖（domain 层禁止）：
     - domain 层禁止 org.springframework / com.baomidou / javax.servlet 等
 """
-import os
 import re
 import sys
+from pathlib import Path
 
-ROOT = sys.argv[1] if len(sys.argv) > 1 else 'backend/src/main/java'
+ROOT = Path(sys.argv[1] if len(sys.argv) > 1 else 'backend/src/main/java')
 
 # 层 → 允许依赖的层
 ALLOWED_LAYER = {
-    'controller':     {'application', 'domain', 'common'},
-    'application':    {'domain', 'common'},
-    'domain':         {'common'},
-    'infrastructure': {'domain', 'common'},
+    'controller':     {'controller', 'application', 'domain', 'common'},
+    'application':    {'application', 'domain', 'common'},
+    'domain':         {'domain', 'common'},
+    'infrastructure': {'infrastructure', 'domain', 'common'},
 }
 
 # domain 层禁止出现的框架包前缀（对应 R-02）
@@ -47,37 +47,50 @@ MODULES = {
 errors = []
 checked = 0
 
-for base, _, files in os.walk(ROOT):
-    layer = os.path.basename(base)
-    if layer not in ALLOWED_LAYER:
+PROJECT_IMPORT_RE = re.compile(
+    r'^com\.hospital\.registration\.'
+    r'(auth|schedule|registration|visit|message|statistics|app|common)\.'
+    r'(controller|application|domain|infrastructure)(?:\.|$)'
+)
+
+
+def resolve_layer(path):
+    """从目录任意层级识别所属架构层。"""
+    for part in path.relative_to(ROOT).parts:
+        if part in ALLOWED_LAYER:
+            return part
+    return None
+
+
+for path in ROOT.rglob('*.java'):
+    if 'test' in path.parts:
         continue
-    for f in files:
-        if not f.endswith('.java'):
+    layer = resolve_layer(path)
+    if layer is None:
+        continue
+    checked += 1
+    relative_path = path.relative_to(ROOT)
+    src = path.read_text(encoding='utf-8')
+
+    # 1. 校验跨层依赖
+    for full_import in re.findall(r'import\s+([\w.]+);', src):
+        match = PROJECT_IMPORT_RE.match(full_import)
+        if not match:
             continue
-        checked += 1
-        path = os.path.join(base, f)
-        with open(path, encoding='utf-8') as fh:
-            src = fh.read()
+        target_module = match.group(1)
+        target_layer = match.group(2)
+        if target_layer not in ALLOWED_LAYER[layer]:
+            errors.append(
+                f'{relative_path}: 层 {layer} 不允许依赖 '
+                f'{target_module}.{target_layer}'
+            )
 
-        # 1. 校验跨层依赖
-        for full_import in re.findall(r'import\s+([\w.]+);', src):
-            m = re.match(r'com\.hospital\.(\w+)(?:\.(\w+))?', full_import)
-            if not m:
-                continue  # 非本项目包，忽略
-            module = m.group(1)
-            target_layer = m.group(2)
-            # 若目标包含了层名（如 com.hospital.registration.infrastructure.Xxx），
-            # 则校验当前层能否依赖该目标层
-            if target_layer and target_layer in ALLOWED_LAYER:
-                if target_layer not in ALLOWED_LAYER[layer]:
-                    errors.append(
-                        f'{f}: 层 {layer} 不允许依赖 {module}.{target_layer}'
-                    )
-
-        # 2. 校验 domain 层框架依赖
-        for bad in FORBIDDEN_IMPORT.get(layer, []):
-            if bad in src:
-                errors.append(f'{f}: 层 {layer} 禁止引入 {bad}')
+    # 2. 校验 domain 层框架依赖
+    for bad in FORBIDDEN_IMPORT.get(layer, []):
+        if bad in src:
+            errors.append(
+                f'{relative_path}: 层 {layer} 禁止引入 {bad}'
+            )
 
 print(f'已检查 {checked} 个 Java 文件')
 if errors:

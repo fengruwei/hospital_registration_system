@@ -4,7 +4,6 @@ import com.hospital.registration.common.enums.RegStatus;
 import com.hospital.registration.common.enums.CancelReason;
 import com.hospital.registration.common.exception.BizException;
 import com.hospital.registration.registration.domain.entity.Registration;
-import org.springframework.stereotype.Component;
 
 /**
  * 挂号单状态机（领域服务，C2 复杂度核心）。
@@ -20,7 +19,6 @@ import org.springframework.stereotype.Component;
  * 已报到(2) → 已完成(3)    就诊完成
  * </pre>
  */
-@Component
 public class RegistrationStateMachine {
 
     /**

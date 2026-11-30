@@ -88,7 +88,7 @@ import { ref, reactive, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { listDepts, listDoctors } from '../../api/master'
-import { listSchedule } from '../../api/schedule'
+import { getScheduleAvailability, listSchedule } from '../../api/schedule'
 import { createRegistration, pay } from '../../api/registration'
 
 const depts = ref([])
@@ -127,12 +127,18 @@ async function loadSchedule() {
   loading.value = true
   try {
     const list = await listSchedule(deptId.value, workDate.value)
+    const availability = await Promise.all(
+      list.map((schedule) => getScheduleAvailability(schedule.id))
+    )
+    const availabilityMap = new Map(
+      availability.map((item) => [item.scheduleId, item.availableNum])
+    )
     // 关联医生/科室名称
     schedules.value = list.map((s) => ({
       ...s,
       doctorName: doctors.value.find((d) => d.id === s.doctorId)?.realName || `医生${s.doctorId}`,
       deptName: depts.value.find((d) => d.id === s.deptId)?.deptName || '',
-      availableNum: s.totalNum // 简化：直接用 totalNum 展示（实际可用余量需接口返回）
+      availableNum: availabilityMap.get(s.id) ?? 0
     }))
   } finally {
     loading.value = false

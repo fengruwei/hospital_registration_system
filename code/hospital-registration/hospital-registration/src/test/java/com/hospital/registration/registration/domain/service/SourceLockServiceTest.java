@@ -1,83 +1,54 @@
 package com.hospital.registration.registration.domain.service;
 
 import com.hospital.registration.common.exception.BizException;
-import com.hospital.registration.schedule.domain.entity.Source;
-import com.hospital.registration.schedule.infrastructure.mapper.SourceMapper;
-import org.junit.jupiter.api.BeforeEach;
+import com.hospital.registration.registration.domain.repository.SourceLockRepository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.data.redis.core.ValueOperations;
 
-import java.util.List;
+import java.util.Optional;
 
-import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.mockito.ArgumentMatchers.anyLong;
-import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * 号源锁定服务测试（防超约核心）。
- * <p>验证 Redis 扣减为 0 时拒绝、DB 无号源时回滚缓存。</p>
+ * 号源锁定领域服务测试。
  */
 @ExtendWith(MockitoExtension.class)
 class SourceLockServiceTest {
 
     @Mock
-    private StringRedisTemplate redisTemplate;
-
-    @Mock
-    private ValueOperations<String, String> valueOperations;
-
-    @Mock
-    private SourceMapper sourceMapper;
+    private SourceLockRepository sourceLockRepository;
 
     @InjectMocks
     private SourceLockService sourceLockService;
 
-    @BeforeEach
-    void setUp() {
-        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
-    }
-
     @Test
-    @DisplayName("号源充足时成功锁定")
+    @DisplayName("号源充足时返回具体号源 ID")
     void lock_success() {
-        when(valueOperations.decrement(anyString())).thenReturn(9L);
-        when(sourceMapper.lockOneAvailable(anyLong())).thenReturn(1);
+        when(sourceLockRepository.lockOneAvailable(1L)).thenReturn(Optional.of(100L));
 
-        Source source = new Source();
-        source.setId(100L);
-        source.setStatus(1);
-        source.setScheduleId(1L);
-        when(sourceMapper.selectList(org.mockito.ArgumentMatchers.any()))
-                .thenReturn(List.of(source));
-
-        Long sourceId = sourceLockService.lock(1L);
-        assertNotNull(sourceId);
+        assertEquals(100L, sourceLockService.lock(1L));
     }
 
     @Test
-    @DisplayName("Redis 余量为 0 时拒绝（第一道防线）")
-    void lock_rejectWhenRedisEmpty() {
-        when(valueOperations.decrement(anyString())).thenReturn(-1L);
-        when(valueOperations.increment(anyString())).thenReturn(0L);
+    @DisplayName("仓储无可用号源时拒绝")
+    void lock_rejectsWhenRepositoryEmpty() {
+        when(sourceLockRepository.lockOneAvailable(1L)).thenReturn(Optional.empty());
 
         assertThrows(BizException.class, () -> sourceLockService.lock(1L));
     }
 
     @Test
-    @DisplayName("DB 无可用号源时回滚缓存（第二道防线）")
-    void lock_rejectWhenDbEmpty() {
-        when(valueOperations.decrement(anyString())).thenReturn(1L);
-        when(sourceMapper.lockOneAvailable(anyLong())).thenReturn(0);
-        when(valueOperations.increment(anyString())).thenReturn(2L);
+    @DisplayName("释放号源时委托仓储")
+    void release_delegatesToRepository() {
+        sourceLockService.release(1L, 100L);
 
-        assertThrows(BizException.class, () -> sourceLockService.lock(1L));
+        verify(sourceLockRepository).release(1L, 100L);
     }
 }

@@ -4,8 +4,8 @@ import com.hospital.registration.auth.application.AuthApplicationService;
 import com.hospital.registration.auth.application.dto.LoginCommand;
 import com.hospital.registration.auth.application.dto.LoginResult;
 import com.hospital.registration.auth.application.dto.RegisterCommand;
+import com.hospital.registration.auth.domain.repository.CurrentUserProvider;
 import com.hospital.registration.auth.domain.entity.User;
-import com.hospital.registration.auth.infrastructure.security.UserContext;
 import com.hospital.registration.common.api.Result;
 import com.hospital.registration.common.util.BizUtils;
 import io.swagger.v3.oas.annotations.Operation;
@@ -28,6 +28,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class AuthController {
 
     private final AuthApplicationService authApplicationService;
+    private final CurrentUserProvider currentUserProvider;
 
     @Operation(summary = "用户登录")
     @PostMapping("/login")
@@ -45,7 +46,7 @@ public class AuthController {
     @Operation(summary = "当前登录用户信息")
     @GetMapping("/me")
     public Result<User> me() {
-        Long userId = UserContext.getUserId();
+        Long userId = currentUserProvider.currentUserId();
         if (userId == null) {
             return Result.failure(401, "未登录");
         }

@@ -1,6 +1,6 @@
 package com.hospital.registration.statistics.application;
 
-import com.hospital.registration.statistics.infrastructure.mapper.StatDailyMapper;
+import com.hospital.registration.statistics.domain.repository.StatisticsRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -18,7 +18,7 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class StatisticsApplicationService {
 
-    private final StatDailyMapper statDailyMapper;
+    private final StatisticsRepository statisticsRepository;
     private final StatisticsAggregationApplicationService statisticsAggregationApplicationService;
 
     /**
@@ -27,17 +27,17 @@ public class StatisticsApplicationService {
     public Map<String, Object> dashboard(LocalDate start, LocalDate end) {
         LocalDate startTime = start;
         LocalDate endTime = end.plusDays(1);
-        if (statDailyMapper.countRange(startTime, endTime) == 0) {
+        if (statisticsRepository.countRange(startTime, endTime) == 0) {
             statisticsAggregationApplicationService.rebuild(startTime, endTime);
         }
         Map<String, Object> result = new HashMap<>();
 
         // 1. 科室挂号量
-        result.put("deptStats", statDailyMapper.countByDept(startTime, endTime));
+        result.put("deptStats", statisticsRepository.countByDept(startTime, endTime));
         // 2. 医生接诊工作量
-        result.put("doctorStats", statDailyMapper.countByDoctor(startTime, endTime));
+        result.put("doctorStats", statisticsRepository.countByDoctor(startTime, endTime));
         // 3. 爽约率
-        Map<String, Object> noShow = statDailyMapper.noShowRate(startTime, endTime);
+        Map<String, Object> noShow = statisticsRepository.noShowRate(startTime, endTime);
         long total = noShow.get("total") == null ? 0 : ((Number) noShow.get("total")).longValue();
         long noShowCount = noShow.get("no_show") == null ? 0 : ((Number) noShow.get("no_show")).longValue();
         Map<String, Object> noShowStat = new HashMap<>();
@@ -46,7 +46,7 @@ public class StatisticsApplicationService {
         noShowStat.put("rate", total == 0 ? 0.0 : (double) noShowCount / total);
         result.put("noShowStat", noShowStat);
         // 4. 挂号收入
-        Map<String, Object> incomeMap = statDailyMapper.income(startTime, endTime);
+        Map<String, Object> incomeMap = statisticsRepository.income(startTime, endTime);
         BigDecimal income = incomeMap.get("income") == null
                 ? BigDecimal.ZERO : new BigDecimal(incomeMap.get("income").toString());
         result.put("income", income);

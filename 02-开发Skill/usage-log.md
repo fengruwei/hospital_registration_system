@@ -18,8 +18,11 @@
 | 2026-11-03 | 补齐管理员科室/医生 CRUD           | hospital-module-generator | 只创建 `t_doctor` 档案，未同步创建登录账号、`t_user_role`，且删除科室会破坏历史引用                 | 新增医生账号应用服务，在同一事务内写 `t_user + t_user_role + t_doctor`；删除改逻辑停用并校验在岗医生 | 是（补"账号+档案双表创建同事务"约束）           |
 | 2026-11-08 | 管理员排班/公告与支付链路修复        | hospital-module-generator | 前端支付只提示成功未调用后端；支付单号与业务订单号不一致；排班默认必须选科室；菜单颜色值非法 | 增加排班全量分页接口、公告草稿/发布/撤回、查询重置；支付统一使用 orderNo；修复菜单文字颜色 | 是（补"支付标识统一"约束）               |
 | 2026-11-05 | 代码→文档反向同步                | hospital-arch-doc-sync    | 文档模块名与代码包名脱节（"用户与权限" vs `auth`）                                         | 建立中文名↔包名映射表，回填逻辑视图 3.7 与数据字典                                            | 是（补"模块名与包名映射需显式声明"约束）          |
+| 2026-11-30 | P0 安全与一致性加固               | hospital-module-generator + hospital-arch-doc-sync | 注册未绑定患者角色；接口默认放行；单号查询缺少归属校验；号源锁重新查询“最新锁定行”在并发下可能串号 | 注册绑定 PATIENT；接口默认认证并按角色授权；支付/取消/查询校验归属；改为具体号源行锁；检查所有 updateById 影响行数 | 否（记录 check-layering.py 子目录漏检问题） |
+| 2026-11-30 | P1 明确缺失功能补齐               | hospital-module-generator + hospital-arch-doc-sync | RBAC 只有表没有维护入口；号源余量使用总数假数据；密码只有修改没有重置；支付只有成功通知 | 增加 RBAC 接口和页面；增加号源余量/详情接口；Redis 一次性验证码重置；增加 SUCCESS/FAILED 支付回调与失败消息 | 否 |
+| 2026-11-30 | P1 架构与运行韧性补齐 | hospital-project-scaffold + hospital-module-generator | Compose 公开 3306/18080；Redis 故障会中断号源扣减；没有限流、traceId、指标、备份；分层脚本漏检子目录 | 增加 Nginx/前端镜像和备份服务；只暴露 80/443；实现 Redis 降级、双路限流、traceId、Actuator；递归修复分层脚本 | 是（补递归分层校验约束） |
 
-> 上表 7 条均为编码落地阶段真实发生的修复，非模板示例。每条记录下方有对应代码文件与 SKILL.md 改动支撑。
+> 上表 12 条均为编码落地阶段真实发生的修复，非模板示例。每条记录下方有对应代码文件与 SKILL.md 改动支撑。
 
 ---
 
@@ -129,6 +132,53 @@
 
 ---
 
+### 记录 10｜2026-11-30　P0 安全与一致性加固
+
+- **使用的 Skill**：hospital-module-generator + hospital-arch-doc-sync
+- **AI 初次产出**：识别出注册未绑定患者角色、接口默认放行、支付/取消/订单查询缺少归属校验，以及号源锁重新查询“最新锁定行”可能串号。
+- **我的修正**：
+  1. 注册事务内写入 `t_user_role` 的 `PATIENT` 角色
+  2. 安全策略改为默认认证，并按患者、医生、管理员逐接口授权
+  3. 支付、取消、订单查询增加当前用户归属校验
+  4. domain 层定义 `SourceLockRepository`，infrastructure 使用 `SELECT ... FOR UPDATE SKIP LOCKED` 获取具体号源 ID 后再条件更新
+  5. 所有 `updateById` 检查影响行数，冲突时抛出 409
+  6. 新增 Testcontainers 100 并发请求测试和安全角色测试
+- **为什么**：P0 风险集中在越权访问和并发串号；仅依赖 Controller 判断或重新查询“最新锁定行”不能保证安全与一致性。
+- **对 Skill 的改进**：未修改 Skill；记录 `check-layering.py` 仅识别目录名恰好为 `domain`，对 `domain/service` 存在漏检，后续应修复扫描逻辑。
+
+---
+
+### 记录 11｜2026-11-30　P1 明确缺失功能补齐
+
+- **使用的 Skill**：hospital-module-generator + hospital-arch-doc-sync
+- **AI 初次产出**：RBAC 只有初始化和读取逻辑，没有管理员维护入口；号源页面把 `totalNum` 当作余量；密码只能修改不能重置；支付只有成功事件。
+- **我的修正**：
+  1. 新增角色、权限、用户列表和两类分配接口，并增加管理员 RBAC 页面
+  2. 新增号源余量与可用号源详情接口，前端查询真实余量
+  3. 使用 Redis 保存 5 分钟有效的 6 位一次性验证码，原子读取删除后重置密码
+  4. 新增管理员支付回调，区分 `SUCCESS/FAILED`，分别发送成功和失败站内消息
+  5. 将“就诊记录已归档”改为“就诊记录已保存，就诊已完成”
+- **为什么**：补齐架构功能清单中的明确缺口，同时避免把“完成就诊”误称为 FR-22 归档。
+- **对 Skill 的改进**：未修改 Skill；验证继续沿用先 OpenAPI 契约、后分层实现和文档同步流程。
+
+---
+
+### 记录 12｜2026-11-30　P1 架构与运行韧性补齐
+
+- **使用的 Skill**：hospital-project-scaffold + hospital-module-generator
+- **AI 初次产出**：Compose 直接暴露 MySQL 3306 和后端 18080；Redis 不可用会直接阻断号源锁；缺少限流、traceId、指标和备份；分层脚本只检查目录名恰好为 `domain`。
+- **我的修正**：
+  1. 增加前端多阶段构建和 Nginx HTTP/HTTPS，只发布 80/443
+  2. 增加 MySQL 定时备份、gzip 校验和保留策略
+  3. 号源锁 Redis 故障后回退 MySQL 行锁；限流 Redis 故障后回退本地固定窗口
+  4. 增加 `X-Trace-Id`/MDC、Actuator health/metrics/prometheus
+  5. 分层脚本递归识别 `domain/service` 等子目录，并修正跨模块 import 解析
+  6. 将 domain 实体去 MyBatis 注解、上层直连 mapper 改为 domain repository 端口
+- **为什么**：部署边界、故障降级、可观测性和依赖方向必须由代码与可执行校验共同保证，不能只写在文档里。
+- **对 Skill 的改进**：在 `module-generator/SKILL.md` 增加分层脚本递归检查和排除测试源码的约束及反例。
+
+---
+
 ## 迭代闭环小结
 
 | 阶段         | 发现问题数 | 已回写 SKILL.md 约束数 |
@@ -141,6 +191,9 @@
 | 文档同步       | 1     | 1                |
 | 管理员基础数据 CRUD | 1     | 1                |
 | 管理员排班/公告与支付修复 | 1     | 1                |
-| **合计**     | **9** | **9**            |
+| P0 安全与一致性加固 | 1     | 0                |
+| P1 明确缺失功能补齐 | 1     | 0                |
+| P1 架构与运行韧性补齐 | 1     | 1                |
+| **合计**     | **12** | **10**           |
 
 > 每次发现问题均形成了"AI 产出 → 修正 → 回写 Skill"的完整闭环，SKILL.md 的约束条目可逐条与上表交叉核对。

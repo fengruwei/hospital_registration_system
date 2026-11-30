@@ -1,5 +1,6 @@
 package com.hospital.registration.auth.infrastructure.security;
 
+import com.hospital.registration.auth.domain.repository.TokenIssuer;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.SignatureAlgorithm;
@@ -17,7 +18,7 @@ import java.util.List;
  * <p>密钥由环境变量 JWT_SECRET 注入，禁止硬编码。</p>
  */
 @Component
-public class JwtUtil {
+public class JwtUtil implements TokenIssuer {
 
     @Value("${jwt.secret}")
     private String secret;
@@ -36,6 +37,7 @@ public class JwtUtil {
      * @param username 用户名
      * @param roles    角色编码列表
      */
+    @Override
     public String generate(Long userId, String username, List<String> roles) {
         Date now = new Date();
         return Jwts.builder()

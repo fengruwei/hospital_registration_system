@@ -51,6 +51,7 @@ description: 在"医院挂号管理系统"中按四层架构生成新的业务�
 - 种子数据中的 BCrypt 密码哈希**必须实际生成并验证登录**，禁止凭记忆复制哈希（BCrypt 带随机盐，错误哈希会导致恒 401）
 - 实体类加 `@Version` 时**必须同时注册** `OptimisticLockerInnerInterceptor` 乐观锁插件，二者缺一不可
 - common 模块**不得依赖 ORM/框架**（禁止出现 `IPage`、`com.baomidou.*`），分页结果用纯 POJO `PageResult.of(List, total, pageNum, pageSize)`
+- 分层校验必须递归遍历 `domain/service`、`controller/v1` 等所有子目录；同层内部 import 允许，测试源码不参与生产分层检查
 
 ## 5. 输出物
 - `XxxController.java`、`XxxApplicationService.java`、`Xxx.java`（领域实体）、`XxxRepository.java`（接口 + Impl）
@@ -161,3 +162,15 @@ public MybatisPlusInterceptor mybatisPlusInterceptor() {
 i.addInnerInterceptor(new OptimisticLockerInnerInterceptor());
 ```
 `@Version` 是声明，乐观锁拦截器是使声明生效的执行组件，缺一不可（号源防超约第二道防线依赖它）。
+
+**错误 8：分层校验只匹配目录名恰好为 domain**
+```python
+# 错误：domain/service 和 domain/repository 会被漏掉
+layer = os.path.basename(base)
+```
+```python
+# 正确：检查路径中的任意层目录，并排除 src/test
+if 'test' in path.parts:
+    continue
+layer = next((p for p in path.parts if p in ALLOWED_LAYER), None)
+```

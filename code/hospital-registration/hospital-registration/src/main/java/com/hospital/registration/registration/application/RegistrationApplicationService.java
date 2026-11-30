@@ -1,24 +1,25 @@
 package com.hospital.registration.registration.application;
 
+import com.hospital.registration.auth.domain.model.CurrentUser;
+import com.hospital.registration.auth.domain.repository.CurrentUserProvider;
 import com.hospital.registration.common.enums.PaymentStatus;
+import com.hospital.registration.common.enums.PaymentCallbackResult;
 import com.hospital.registration.common.enums.RegStatus;
 import com.hospital.registration.common.enums.CancelReason;
 import com.hospital.registration.common.enums.ScheduleStatus;
 import com.hospital.registration.common.enums.SourceStatus;
 import com.hospital.registration.common.event.PaymentSucceededEvent;
+import com.hospital.registration.common.event.PaymentFailedEvent;
 import com.hospital.registration.common.exception.BizException;
 import com.hospital.registration.common.util.BizUtils;
 import com.hospital.registration.registration.application.dto.CreateRegistrationCommand;
 import com.hospital.registration.registration.domain.entity.Payment;
 import com.hospital.registration.registration.domain.entity.Registration;
+import com.hospital.registration.registration.domain.repository.RegistrationApplicationRepository;
 import com.hospital.registration.registration.domain.repository.RegistrationUsageRepository;
 import com.hospital.registration.registration.domain.service.RegistrationStateMachine;
 import com.hospital.registration.registration.domain.service.SourceLockService;
-import com.hospital.registration.registration.infrastructure.mapper.PaymentMapper;
-import com.hospital.registration.registration.infrastructure.mapper.RegistrationMapper;
 import com.hospital.registration.schedule.domain.entity.Schedule;
-import com.hospital.registration.schedule.infrastructure.mapper.ScheduleMapper;
-import com.hospital.registration.schedule.infrastructure.mapper.SourceMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
@@ -34,21 +35,19 @@ import java.time.LocalDateTime;
 @RequiredArgsConstructor
 public class RegistrationApplicationService {
 
-    private final RegistrationMapper registrationMapper;
-    private final PaymentMapper paymentMapper;
-    private final ScheduleMapper scheduleMapper;
-    private final SourceMapper sourceMapper;
+    private final RegistrationApplicationRepository registrationRepository;
     private final SourceLockService sourceLockService;
     private final RegistrationStateMachine stateMachine;
     private final RegistrationUsageRepository registrationUsageRepository;
     private final ApplicationEventPublisher eventPublisher;
+    private final CurrentUserProvider currentUserProvider;
 
     /**
      * 创建挂号：锁定号源 + 创建挂号单（待支付）+ 创建支付单。
      */
     @Transactional
     public Registration create(CreateRegistrationCommand command) {
-        Schedule schedule = scheduleMapper.selectById(command.getScheduleId());
+        Schedule schedule = registrationRepository.findSchedule(command.getScheduleId());
         if (schedule == null || schedule.getStatus() != 0) {
             throw BizException.of(404, "排班不存在或已停诊");
         }
@@ -66,7 +65,7 @@ public class RegistrationApplicationService {
         reg.setStatus(RegStatus.PENDING_PAY.getCode());
         reg.setAmount(schedule.getRegFee());
         reg.setVersion(0);
-        registrationMapper.insert(reg);
+        registrationRepository.insertRegistration(reg);
 
         // 创建支付单
         Payment payment = new Payment();
@@ -75,7 +74,7 @@ public class RegistrationApplicationService {
         payment.setOutTradeNo(reg.getOrderNo());
         payment.setAmount(schedule.getRegFee());
         payment.setStatus(PaymentStatus.PENDING.getCode());
-        paymentMapper.insert(payment);
+        registrationRepository.insertPayment(payment);
 
         return reg;
     }
@@ -86,21 +85,35 @@ public class RegistrationApplicationService {
      */
     @Transactional
     public void pay(String outTradeNo) {
-        Payment payment = paymentMapper.selectOne(
-                new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<Payment>()
-                        .eq(Payment::getOutTradeNo, outTradeNo));
-        if (payment == null) {
-            throw BizException.of(404, "支付单不存在");
+        Payment payment = requirePayment(outTradeNo);
+        Registration reg = requireRegistration(payment.getRegistrationId());
+        requirePatientOwnership(reg);
+        completePayment(payment, reg);
+    }
+
+    /**
+     * 处理模拟支付结果回调。
+     *
+     * @param outTradeNo 支付单号
+     * @param result 支付结果
+     */
+    @Transactional
+    public void paymentCallback(String outTradeNo, PaymentCallbackResult result) {
+        Payment payment = requirePayment(outTradeNo);
+        Registration reg = requireRegistration(payment.getRegistrationId());
+        if (result == PaymentCallbackResult.SUCCESS) {
+            completePayment(payment, reg);
+            return;
         }
+        failPayment(payment, reg);
+    }
+
+    private void completePayment(Payment payment, Registration reg) {
         // 幂等：已成功直接返回
         if (payment.getStatus() == PaymentStatus.SUCCESS.getCode()) {
             return;
         }
-        Registration reg = registrationMapper.selectById(payment.getRegistrationId());
-        if (reg == null) {
-            throw BizException.of(404, "挂号单不存在");
-        }
-        Schedule schedule = scheduleMapper.selectById(reg.getScheduleId());
+        Schedule schedule = registrationRepository.findSchedule(reg.getScheduleId());
         if (schedule == null || schedule.getStatus() != ScheduleStatus.NORMAL.getCode()) {
             throw BizException.of(409, "排班已停诊，订单不可支付");
         }
@@ -108,12 +121,23 @@ public class RegistrationApplicationService {
         // 更新支付单
         payment.setStatus(PaymentStatus.SUCCESS.getCode());
         payment.setPayTime(LocalDateTime.now());
-        paymentMapper.updateById(payment);
+        registrationRepository.updatePayment(payment);
 
         // 状态机流转：待支付 → 待就诊
         stateMachine.onPaid(reg);
-        registrationMapper.updateById(reg);
+        updateRegistration(reg);
         eventPublisher.publishEvent(new PaymentSucceededEvent(
+                reg.getUserId(), reg.getId(), reg.getOrderNo(), reg.getAmount()));
+    }
+
+    private void failPayment(Payment payment, Registration reg) {
+        if (payment.getStatus() == PaymentStatus.SUCCESS.getCode()
+                || payment.getStatus() == PaymentStatus.FAILED.getCode()) {
+            return;
+        }
+        payment.setStatus(PaymentStatus.FAILED.getCode());
+        registrationRepository.updatePayment(payment);
+        eventPublisher.publishEvent(new PaymentFailedEvent(
                 reg.getUserId(), reg.getId(), reg.getOrderNo(), reg.getAmount()));
     }
 
@@ -122,12 +146,13 @@ public class RegistrationApplicationService {
      */
     @Transactional
     public void cancel(Long registrationId) {
-        Registration reg = registrationMapper.selectById(registrationId);
+        Registration reg = registrationRepository.findRegistration(registrationId);
         if (reg == null) {
             throw BizException.of(404, "挂号单不存在");
         }
+        requirePatientOwnership(reg);
         stateMachine.onCancelled(reg);
-        registrationMapper.updateById(reg);
+        updateRegistration(reg);
         // 释放号源
         sourceLockService.release(reg.getScheduleId(), reg.getSourceId());
     }
@@ -140,10 +165,10 @@ public class RegistrationApplicationService {
      */
     @Transactional
     public int stopBySchedule(Long scheduleId) {
-        java.util.List<Registration> registrations = registrationMapper.selectList(
-                new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<Registration>()
-                        .eq(Registration::getScheduleId, scheduleId)
-                        .in(Registration::getStatus,
+        java.util.List<Registration> registrations =
+                registrationRepository.findPendingBySchedule(
+                        scheduleId,
+                        java.util.List.of(
                                 RegStatus.PENDING_PAY.getCode(),
                                 RegStatus.PENDING_VISIT.getCode()));
         for (Registration registration : registrations) {
@@ -152,7 +177,7 @@ public class RegistrationApplicationService {
             } else {
                 stateMachine.onScheduleStopped(registration);
             }
-            registrationMapper.updateById(registration);
+            updateRegistration(registration);
         }
         return registrations.size();
     }
@@ -162,13 +187,13 @@ public class RegistrationApplicationService {
      */
     @Transactional
     public void checkIn(Long registrationId) {
-        Registration reg = registrationMapper.selectById(registrationId);
+        Registration reg = registrationRepository.findRegistration(registrationId);
         if (reg == null) {
             throw BizException.of(404, "挂号单不存在");
         }
         requireDoctorOwnership(reg);
         stateMachine.onCheckIn(reg);
-        registrationMapper.updateById(reg);
+        updateRegistration(reg);
     }
 
     /**
@@ -178,7 +203,7 @@ public class RegistrationApplicationService {
      * @return 已报到且属于当前医生的挂号单
      */
     public Registration requireForVisitCompletion(Long registrationId) {
-        Registration reg = registrationMapper.selectById(registrationId);
+        Registration reg = registrationRepository.findRegistration(registrationId);
         if (reg == null) {
             throw BizException.of(404, "挂号单不存在");
         }
@@ -199,7 +224,7 @@ public class RegistrationApplicationService {
     public void complete(Long registrationId) {
         Registration reg = requireForVisitCompletion(registrationId);
         stateMachine.onCompleted(reg);
-        registrationMapper.updateById(reg);
+        updateRegistration(reg);
     }
 
     /**
@@ -210,24 +235,11 @@ public class RegistrationApplicationService {
     public Registration getByOrderNo(String orderNo) {
         // 用 selectList（而非 selectOne）规避 selectOne 与数据权限插件组合时的参数错位；
         // 查询条件 orderNo 本身即精确，取第一条即可。
-        java.util.List<Registration> list = registrationMapper.selectList(
-                new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<Registration>()
-                        .eq(Registration::getOrderNo, orderNo));
-        Registration reg = list.isEmpty() ? null : list.get(0);
+        Registration reg = registrationRepository.findRegistrationByOrderNo(orderNo);
         if (reg == null) {
             throw BizException.of(404, "挂号单不存在");
         }
-        // 行级归属校验（应用层兜底，避免按订单号越权）
-        com.hospital.registration.auth.infrastructure.security.LoginUser user =
-                com.hospital.registration.auth.infrastructure.security.UserContext.get();
-        if (user != null && !user.isAdmin()) {
-            if (user.isPatient() && !reg.getUserId().equals(user.getUserId())) {
-                throw BizException.of(403, "无权查看他人挂号单");
-            }
-            if (user.isDoctor() && !reg.getDoctorId().equals(user.getDoctorId())) {
-                throw BizException.of(403, "无权查看他人挂号单");
-            }
-        }
+        requireViewPermission(reg);
         return reg;
     }
 
@@ -242,15 +254,67 @@ public class RegistrationApplicationService {
     }
 
     private void requireDoctorOwnership(Registration registration) {
-        com.hospital.registration.auth.infrastructure.security.LoginUser loginUser =
-                com.hospital.registration.auth.infrastructure.security.UserContext.get();
-        if (loginUser == null || !loginUser.isDoctor()) {
+        CurrentUser currentUser = requireLoginUser();
+        if (!currentUser.hasRole("DOCTOR")) {
             throw BizException.of(403, "仅医生可执行该操作");
         }
-        if (loginUser.getDoctorId() == null
-                || !loginUser.getDoctorId().equals(registration.getDoctorId())) {
+        if (currentUser.doctorId() == null
+                || !currentUser.doctorId().equals(registration.getDoctorId())) {
             throw BizException.of(403, "无权操作他人挂号单");
         }
+    }
+
+    private Payment requirePayment(String outTradeNo) {
+        Payment payment = registrationRepository.findPaymentByOutTradeNo(outTradeNo);
+        if (payment == null) {
+            throw BizException.of(404, "支付单不存在");
+        }
+        return payment;
+    }
+
+    private Registration requireRegistration(Long registrationId) {
+        Registration registration = registrationRepository.findRegistration(registrationId);
+        if (registration == null) {
+            throw BizException.of(404, "挂号单不存在");
+        }
+        return registration;
+    }
+
+    private void requirePatientOwnership(Registration registration) {
+        CurrentUser currentUser = requireLoginUser();
+        if (!currentUser.hasRole("PATIENT")
+                || !currentUser.userId().equals(registration.getUserId())) {
+            throw BizException.of(403, "无权操作他人挂号单");
+        }
+    }
+
+    private void requireViewPermission(Registration registration) {
+        CurrentUser currentUser = requireLoginUser();
+        if (currentUser.hasRole("ADMIN")) {
+            return;
+        }
+        if (currentUser.hasRole("PATIENT")
+                && currentUser.userId().equals(registration.getUserId())) {
+            return;
+        }
+        if (currentUser.hasRole("DOCTOR")
+                && currentUser.doctorId() != null
+                && currentUser.doctorId().equals(registration.getDoctorId())) {
+            return;
+        }
+        throw BizException.of(403, "无权查看他人挂号单");
+    }
+
+    private CurrentUser requireLoginUser() {
+        CurrentUser currentUser = currentUserProvider.currentUser();
+        if (currentUser == null || currentUser.userId() == null) {
+            throw BizException.of(401, "未登录");
+        }
+        return currentUser;
+    }
+
+    private void updateRegistration(Registration registration) {
+        registrationRepository.updateRegistrationWithVersion(registration);
     }
 
     /**
@@ -261,15 +325,6 @@ public class RegistrationApplicationService {
      */
     public com.hospital.registration.common.api.PageResult<Registration> page(
             long pageNum, long pageSize, Integer status) {
-        com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<Registration> wrapper =
-                new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<>();
-        if (status != null) {
-            wrapper.eq(Registration::getStatus, status);
-        }
-        wrapper.orderByDesc(Registration::getCreateTime);
-        com.baomidou.mybatisplus.extension.plugins.pagination.Page<Registration> page =
-                registrationMapper.selectPage(new com.baomidou.mybatisplus.extension.plugins.pagination.Page<>(pageNum, pageSize), wrapper);
-        return com.hospital.registration.common.api.PageResult.of(
-                page.getRecords(), page.getTotal(), page.getCurrent(), page.getSize());
+        return registrationRepository.page(pageNum, pageSize, status);
     }
 }

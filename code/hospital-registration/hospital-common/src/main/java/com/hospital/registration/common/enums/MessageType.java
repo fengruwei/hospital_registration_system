@@ -13,7 +13,8 @@ public enum MessageType {
     VISIT_REMIND(0, "就诊提醒"),
     STOP_NOTICE(1, "停诊通知"),
     PAY_NOTICE(2, "支付通知"),
-    SYSTEM_NOTICE(3, "系统通知");
+    SYSTEM_NOTICE(3, "系统通知"),
+    PAY_FAIL_NOTICE(4, "支付失败通知");
 
     private final int code;
     private final String desc;

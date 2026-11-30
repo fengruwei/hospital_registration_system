@@ -25,8 +25,11 @@ docker compose logs -f backend
 ```
 
 启动后访问：
-- 接口文档（Swagger）：http://localhost:8080/swagger-ui.html
-- 健康检查：http://localhost:8080/v3/api-docs
+- 前端页面：http://localhost/
+- 接口文档（Swagger）：http://localhost/swagger-ui.html
+- 健康检查：http://localhost/actuator/health
+
+Compose 仅对外暴露 Nginx 的 80/443；MySQL、Redis 和后端仅在 Docker 内部网络访问。
 
 ### 方式二：本地开发（Maven）
 

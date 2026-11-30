@@ -1,7 +1,7 @@
 package com.hospital.registration.app.application;
 
-import com.hospital.registration.auth.infrastructure.security.LoginUser;
-import com.hospital.registration.auth.infrastructure.security.UserContext;
+import com.hospital.registration.auth.domain.model.CurrentUser;
+import com.hospital.registration.auth.domain.repository.CurrentUserProvider;
 import com.hospital.registration.common.exception.BizException;
 import com.hospital.registration.registration.application.RegistrationApplicationService;
 import com.hospital.registration.schedule.application.ScheduleApplicationService;
@@ -19,6 +19,7 @@ public class AdminScheduleUpdateApplicationService {
 
     private final ScheduleApplicationService scheduleApplicationService;
     private final RegistrationApplicationService registrationApplicationService;
+    private final CurrentUserProvider currentUserProvider;
 
     /**
      * 修改排班并根据有效挂号情况执行安全约束。
@@ -28,8 +29,8 @@ public class AdminScheduleUpdateApplicationService {
      */
     @Transactional
     public void update(Long scheduleId, ScheduleUpdateCommand command) {
-        LoginUser loginUser = UserContext.get();
-        if (loginUser == null || !loginUser.isAdmin()) {
+        CurrentUser currentUser = currentUserProvider.currentUser();
+        if (currentUser == null || !currentUser.hasRole("ADMIN")) {
             throw BizException.of(403, "仅管理员可修改排班");
         }
         boolean hasBlockingRegistrations =

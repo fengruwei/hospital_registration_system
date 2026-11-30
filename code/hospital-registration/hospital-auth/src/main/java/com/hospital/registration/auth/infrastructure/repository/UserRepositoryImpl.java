@@ -38,7 +38,9 @@ public class UserRepositoryImpl implements UserRepository {
         if (user.getId() == null) {
             userMapper.insert(user);
         } else {
-            userMapper.updateById(user);
+            if (userMapper.updateById(user) != 1) {
+                throw BizException.of(409, "用户信息已变更，请重试");
+            }
         }
     }
 

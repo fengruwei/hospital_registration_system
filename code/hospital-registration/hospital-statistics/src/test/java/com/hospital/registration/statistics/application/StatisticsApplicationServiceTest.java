@@ -1,6 +1,6 @@
 package com.hospital.registration.statistics.application;
 
-import com.hospital.registration.statistics.infrastructure.mapper.StatDailyMapper;
+import com.hospital.registration.statistics.domain.repository.StatisticsRepository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -24,7 +24,7 @@ import static org.mockito.Mockito.when;
 class StatisticsApplicationServiceTest {
 
     @Mock
-    private StatDailyMapper statDailyMapper;
+    private StatisticsRepository statisticsRepository;
 
     @Mock
     private StatisticsAggregationApplicationService aggregationService;
@@ -37,14 +37,14 @@ class StatisticsApplicationServiceTest {
     void dashboard_rebuildsMissingRange() {
         LocalDate start = LocalDate.of(2026, 11, 20);
         LocalDate end = LocalDate.of(2026, 11, 22);
-        when(statDailyMapper.countRange(start, end.plusDays(1))).thenReturn(0L);
-        when(statDailyMapper.countByDept(start, end.plusDays(1)))
+        when(statisticsRepository.countRange(start, end.plusDays(1))).thenReturn(0L);
+        when(statisticsRepository.countByDept(start, end.plusDays(1)))
                 .thenReturn(List.of(Map.of("name", "内科", "value", 2)));
-        when(statDailyMapper.countByDoctor(start, end.plusDays(1)))
+        when(statisticsRepository.countByDoctor(start, end.plusDays(1)))
                 .thenReturn(List.of(Map.of("name", "李医生", "value", 1)));
-        when(statDailyMapper.noShowRate(start, end.plusDays(1)))
+        when(statisticsRepository.noShowRate(start, end.plusDays(1)))
                 .thenReturn(Map.of("total", 4L, "no_show", 1L));
-        when(statDailyMapper.income(start, end.plusDays(1)))
+        when(statisticsRepository.income(start, end.plusDays(1)))
                 .thenReturn(Map.of("income", new BigDecimal("40.00")));
 
         Map<String, Object> result = service.dashboard(start, end);

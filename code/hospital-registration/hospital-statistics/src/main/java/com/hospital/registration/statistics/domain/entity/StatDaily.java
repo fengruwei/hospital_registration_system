@@ -1,8 +1,5 @@
 package com.hospital.registration.statistics.domain.entity;
 
-import com.baomidou.mybatisplus.annotation.IdType;
-import com.baomidou.mybatisplus.annotation.TableId;
-import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
 
 import java.math.BigDecimal;
@@ -13,10 +10,8 @@ import java.time.LocalDateTime;
  * 日统计实体。
  */
 @Data
-@TableName("t_stat_daily")
 public class StatDaily {
 
-    @TableId(type = IdType.AUTO)
     private Long id;
 
     /** 统计日期 */

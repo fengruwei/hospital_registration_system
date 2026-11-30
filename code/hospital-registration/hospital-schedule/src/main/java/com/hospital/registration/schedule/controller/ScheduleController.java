@@ -1,20 +1,19 @@
 package com.hospital.registration.schedule.controller;
 
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.hospital.registration.common.api.Result;
 import com.hospital.registration.common.audit.AuditLog;
 import com.hospital.registration.schedule.application.ScheduleApplicationService;
 import com.hospital.registration.schedule.application.dto.PublishScheduleCommand;
-import com.hospital.registration.schedule.domain.entity.Dept;
-import com.hospital.registration.schedule.domain.entity.Doctor;
+import com.hospital.registration.schedule.application.dto.ScheduleAvailabilityView;
+import com.hospital.registration.schedule.application.dto.SourceView;
 import com.hospital.registration.schedule.domain.entity.Schedule;
-import com.hospital.registration.schedule.infrastructure.mapper.ScheduleMapper;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -34,13 +33,23 @@ import java.util.List;
 public class ScheduleController {
 
     private final ScheduleApplicationService scheduleApplicationService;
-    private final ScheduleMapper scheduleMapper;
-
     @Operation(summary = "查询排班（按科室+日期）")
     @GetMapping("/list")
     public Result<List<Schedule>> list(@RequestParam Long deptId,
                                        @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate workDate) {
         return Result.success(scheduleApplicationService.listByDeptAndDate(deptId, workDate));
+    }
+
+    @Operation(summary = "查询排班可用号源余量")
+    @GetMapping("/{scheduleId}/availability")
+    public Result<ScheduleAvailabilityView> availability(@PathVariable Long scheduleId) {
+        return Result.success(scheduleApplicationService.availability(scheduleId));
+    }
+
+    @Operation(summary = "查询排班可用号源详情")
+    @GetMapping("/{scheduleId}/sources")
+    public Result<List<SourceView>> sources(@PathVariable Long scheduleId) {
+        return Result.success(scheduleApplicationService.availableSources(scheduleId));
     }
 
     @Operation(summary = "发布排班（管理员）")

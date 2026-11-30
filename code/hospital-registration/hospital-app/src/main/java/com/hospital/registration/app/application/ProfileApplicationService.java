@@ -5,9 +5,9 @@ import com.hospital.registration.app.application.dto.PasswordUpdateCommand;
 import com.hospital.registration.app.application.dto.ProfileUpdateCommand;
 import com.hospital.registration.app.application.dto.ProfileView;
 import com.hospital.registration.auth.domain.entity.User;
+import com.hospital.registration.auth.domain.model.CurrentUser;
+import com.hospital.registration.auth.domain.repository.CurrentUserProvider;
 import com.hospital.registration.auth.domain.repository.UserRepository;
-import com.hospital.registration.auth.infrastructure.security.LoginUser;
-import com.hospital.registration.auth.infrastructure.security.UserContext;
 import com.hospital.registration.common.exception.BizException;
 import com.hospital.registration.common.util.BizUtils;
 import com.hospital.registration.schedule.domain.entity.Dept;
@@ -31,6 +31,7 @@ public class ProfileApplicationService {
     private final DoctorRepository doctorRepository;
     private final DeptRepository deptRepository;
     private final BCryptPasswordEncoder passwordEncoder;
+    private final CurrentUserProvider currentUserProvider;
 
     /**
      * 查询当前用户个人信息。
@@ -38,16 +39,16 @@ public class ProfileApplicationService {
      * @return 个人信息视图
      */
     public ProfileView getProfile() {
-        LoginUser loginUser = requireLoginUser();
-        User user = requireUser(loginUser.getUserId());
+        CurrentUser currentUser = requireLoginUser();
+        User user = requireUser(currentUser.userId());
         ProfileView view = new ProfileView();
         view.setUserId(user.getId());
         view.setUsername(user.getUsername());
         view.setRealName(user.getRealName());
         view.setMaskedPhone(BizUtils.maskPhone(user.getPhone()));
         view.setMaskedIdCard(BizUtils.maskIdCard(user.getIdCard()));
-        view.setRoles(loginUser.getRoles());
-        if (loginUser.isDoctor()) {
+        view.setRoles(currentUser.roles());
+        if (currentUser.hasRole("DOCTOR")) {
             view.setDoctor(toDoctorView(requireDoctor(user.getId())));
         }
         return view;
@@ -60,8 +61,8 @@ public class ProfileApplicationService {
      */
     @Transactional
     public void update(ProfileUpdateCommand command) {
-        LoginUser loginUser = requireLoginUser();
-        User user = requireUser(loginUser.getUserId());
+        CurrentUser currentUser = requireLoginUser();
+        User user = requireUser(currentUser.userId());
         user.setRealName(command.getRealName().trim());
         if (command.getPhone() != null) {
             user.setPhone(normalizeContact(command.getPhone()));
@@ -71,7 +72,7 @@ public class ProfileApplicationService {
         }
         userRepository.save(user);
 
-        if (loginUser.isDoctor()) {
+        if (currentUser.hasRole("DOCTOR")) {
             Doctor doctor = requireDoctor(user.getId());
             doctor.setTitle(normalizeText(command.getTitle()));
             doctor.setSpecialty(normalizeText(command.getSpecialty()));
@@ -87,8 +88,8 @@ public class ProfileApplicationService {
      */
     @Transactional
     public void updatePassword(PasswordUpdateCommand command) {
-        LoginUser loginUser = requireLoginUser();
-        User user = requireUser(loginUser.getUserId());
+        CurrentUser currentUser = requireLoginUser();
+        User user = requireUser(currentUser.userId());
         if (!passwordEncoder.matches(command.getOldPassword(), user.getPassword())) {
             throw BizException.of(400, "原密码不正确");
         }
@@ -114,12 +115,12 @@ public class ProfileApplicationService {
         return view;
     }
 
-    private LoginUser requireLoginUser() {
-        LoginUser loginUser = UserContext.get();
-        if (loginUser == null || loginUser.getUserId() == null) {
+    private CurrentUser requireLoginUser() {
+        CurrentUser currentUser = currentUserProvider.currentUser();
+        if (currentUser == null || currentUser.userId() == null) {
             throw BizException.of(401, "未登录");
         }
-        return loginUser;
+        return currentUser;
     }
 
     private User requireUser(Long userId) {

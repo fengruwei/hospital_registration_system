@@ -121,7 +121,7 @@ async function submitRecord() {
       diagnosis: form.diagnosis,
       prescription: form.prescription
     })
-    ElMessage.success('就诊记录已归档')
+    ElMessage.success('就诊记录已保存，就诊已完成')
     dialogVisible.value = false
     loadData()
   } finally {

@@ -4,9 +4,10 @@ import com.hospital.registration.common.enums.CancelReason;
 import com.hospital.registration.common.enums.MessageType;
 import com.hospital.registration.common.enums.RegStatus;
 import com.hospital.registration.common.event.PaymentSucceededEvent;
+import com.hospital.registration.common.event.PaymentFailedEvent;
 import com.hospital.registration.common.event.ScheduleStoppedEvent;
 import com.hospital.registration.registration.domain.entity.Registration;
-import com.hospital.registration.registration.infrastructure.mapper.RegistrationMapper;
+import com.hospital.registration.registration.domain.repository.RegistrationTaskRepository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -27,7 +28,7 @@ import static org.mockito.Mockito.when;
 class MessageNotificationListenerTest {
 
     @Mock
-    private RegistrationMapper registrationMapper;
+    private RegistrationTaskRepository registrationTaskRepository;
 
     @Mock
     private MessageApplicationService messageApplicationService;
@@ -42,7 +43,7 @@ class MessageNotificationListenerTest {
         registration.setId(20L);
         registration.setUserId(4L);
         registration.setStatus(RegStatus.CANCELLED_STOP.getCode());
-        when(registrationMapper.selectStoppedBySchedule(
+        when(registrationTaskRepository.findStoppedBySchedule(
                 8L, CancelReason.DOCTOR_STOPPED.getCode(),
                 RegStatus.CANCELLED.getCode(), RegStatus.CANCELLED_STOP.getCode()))
                 .thenReturn(List.of(registration));
@@ -63,5 +64,16 @@ class MessageNotificationListenerTest {
         verify(messageApplicationService).sendIfAbsent(
                 4L, MessageType.PAY_NOTICE, 20L, "支付成功通知",
                 "您的挂号已支付成功，订单号：ORDER-20，挂号费：20.00 元。");
+    }
+
+    @Test
+    @DisplayName("支付失败后发送失败通知")
+    void onPaymentFailed_sendsNotice() {
+        listener.onPaymentFailed(new PaymentFailedEvent(
+                4L, 20L, "ORDER-20", new BigDecimal("20.00")));
+
+        verify(messageApplicationService).sendIfAbsent(
+                4L, MessageType.PAY_FAIL_NOTICE, 20L, "支付失败通知",
+                "您的挂号支付失败，订单号：ORDER-20，可在待支付订单中重新支付。");
     }
 }

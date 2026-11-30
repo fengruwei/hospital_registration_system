@@ -1,9 +1,5 @@
 package com.hospital.registration.registration.domain.entity;
 
-import com.baomidou.mybatisplus.annotation.IdType;
-import com.baomidou.mybatisplus.annotation.TableId;
-import com.baomidou.mybatisplus.annotation.TableName;
-import com.baomidou.mybatisplus.annotation.Version;
 import lombok.Data;
 
 import java.math.BigDecimal;
@@ -13,10 +9,8 @@ import java.time.LocalDateTime;
  * 挂号单实体（7 状态状态机 + 乐观锁）。
  */
 @Data
-@TableName("t_registration")
 public class Registration {
 
-    @TableId(type = IdType.AUTO)
     private Long id;
 
     /** 挂号患者 */
@@ -44,7 +38,6 @@ public class Registration {
     private BigDecimal amount;
 
     /** 乐观锁版本号 */
-    @Version
     private Integer version;
 
     private LocalDateTime createTime;

@@ -1,11 +1,9 @@
 package com.hospital.registration.schedule.controller;
 
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.hospital.registration.common.api.Result;
+import com.hospital.registration.schedule.application.MasterDataApplicationService;
 import com.hospital.registration.schedule.domain.entity.Dept;
 import com.hospital.registration.schedule.domain.entity.Doctor;
-import com.hospital.registration.schedule.infrastructure.mapper.DeptMapper;
-import com.hospital.registration.schedule.infrastructure.mapper.DoctorMapper;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -25,19 +23,17 @@ import java.util.List;
 @RequiredArgsConstructor
 public class MasterDataController {
 
-    private final DeptMapper deptMapper;
-    private final DoctorMapper doctorMapper;
+    private final MasterDataApplicationService masterDataApplicationService;
 
     @Operation(summary = "查询启用中的科室列表")
     @GetMapping("/depts")
     public Result<List<Dept>> listDepts() {
-        return Result.success(deptMapper.selectList(
-                new LambdaQueryWrapper<Dept>().eq(Dept::getStatus, 1)));
+        return Result.success(masterDataApplicationService.listEnabledDepts());
     }
 
     @Operation(summary = "查询某科室的医生列表")
     @GetMapping("/doctors")
     public Result<List<Doctor>> listDoctors(@RequestParam(required = false) Long deptId) {
-        return Result.success(doctorMapper.selectWithRealName(deptId));
+        return Result.success(masterDataApplicationService.listEnabledDoctors(deptId));
     }
 }

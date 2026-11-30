@@ -16,15 +16,69 @@ import java.util.List;
 public interface SourceMapper extends BaseMapper<Source> {
 
     /**
-     * 原子锁定一个可用号源（乐观方式：WHERE status=0 保证只锁定一次）。
-     * <p>返回受影响行数，0 表示无可用号源（号源已抢完）。</p>
+     * 锁定并返回一个具体可用号源 ID。
+     * <p>SKIP LOCKED 使并发事务直接选择其他未锁定行，避免排队等待。</p>
+     *
+     * @param scheduleId 排班 ID
+     * @param availableStatus 可用状态
+     * @return 号源 ID，无可用号源时返回 null
      */
-    @Update("UPDATE t_source SET status = 1 " +
-            "WHERE schedule_id = #{scheduleId} AND status = 0 " +
-            "ORDER BY source_no LIMIT 1")
-    int lockOneAvailable(@Param("scheduleId") Long scheduleId);
+    @Select("SELECT id FROM t_source " +
+            "WHERE schedule_id = #{scheduleId} AND status = #{availableStatus} " +
+            "ORDER BY source_no LIMIT 1 FOR UPDATE SKIP LOCKED")
+    Long selectAvailableIdForUpdate(@Param("scheduleId") Long scheduleId,
+                                    @Param("availableStatus") Integer availableStatus);
 
-    /** 查询排班下所有可用号源（按号源序号升序） */
-    @Select("SELECT * FROM t_source WHERE schedule_id = #{scheduleId} AND status = 0 ORDER BY source_no")
-    List<Source> listAvailable(@Param("scheduleId") Long scheduleId);
+    /**
+     * 按具体号源 ID 原子锁定。
+     *
+     * @param sourceId 号源 ID
+     * @param availableStatus 可用状态
+     * @param lockedStatus 锁定状态
+     * @return 受影响行数
+     */
+    @Update("UPDATE t_source SET status = #{lockedStatus} " +
+            "WHERE id = #{sourceId} AND status = #{availableStatus}")
+    int lockById(@Param("sourceId") Long sourceId,
+                 @Param("availableStatus") Integer availableStatus,
+                 @Param("lockedStatus") Integer lockedStatus);
+
+    /**
+     * 按具体号源 ID 原子释放。
+     *
+     * @param sourceId 号源 ID
+     * @param availableStatus 可用状态
+     * @param lockedStatus 锁定状态
+     * @return 受影响行数
+     */
+    @Update("UPDATE t_source SET status = #{availableStatus} " +
+            "WHERE id = #{sourceId} AND status = #{lockedStatus}")
+    int releaseLockedById(@Param("sourceId") Long sourceId,
+                          @Param("availableStatus") Integer availableStatus,
+                          @Param("lockedStatus") Integer lockedStatus);
+
+    /**
+     * 查询排班下可用号源数量。
+     *
+     * @param scheduleId 排班 ID
+     * @param availableStatus 可用状态
+     * @return 可用号源数量
+     */
+    @Select("SELECT COUNT(*) FROM t_source " +
+            "WHERE schedule_id = #{scheduleId} AND status = #{availableStatus}")
+    int countAvailable(@Param("scheduleId") Long scheduleId,
+                       @Param("availableStatus") Integer availableStatus);
+
+    /**
+     * 查询排班下可用号源详情。
+     *
+     * @param scheduleId 排班 ID
+     * @param availableStatus 可用状态
+     * @return 可用号源列表
+     */
+    @Select("SELECT * FROM t_source " +
+            "WHERE schedule_id = #{scheduleId} AND status = #{availableStatus} " +
+            "ORDER BY source_no")
+    List<Source> selectAvailable(@Param("scheduleId") Long scheduleId,
+                                 @Param("availableStatus") Integer availableStatus);
 }

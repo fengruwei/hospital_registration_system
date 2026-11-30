@@ -14,6 +14,9 @@ public interface DoctorRepository {
 
     List<DoctorAdminView> listAllAdmin();
 
+    /** 查询指定科室的启用医生。 */
+    List<Doctor> listEnabledByDept(Long deptId);
+
     Doctor findById(Long id);
 
     /**

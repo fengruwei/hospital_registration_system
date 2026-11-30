@@ -1,8 +1,5 @@
 package com.hospital.registration.visit.domain.entity;
 
-import com.baomidou.mybatisplus.annotation.IdType;
-import com.baomidou.mybatisplus.annotation.TableId;
-import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
 
 import java.time.LocalDateTime;
@@ -11,10 +8,8 @@ import java.time.LocalDateTime;
  * 就诊记录实体。
  */
 @Data
-@TableName("t_visit_record")
 public class VisitRecord {
 
-    @TableId(type = IdType.AUTO)
     private Long id;
 
     /** 关联挂号单 */

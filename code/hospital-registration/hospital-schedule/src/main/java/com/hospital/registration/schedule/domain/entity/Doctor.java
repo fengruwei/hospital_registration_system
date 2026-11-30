@@ -1,9 +1,5 @@
 package com.hospital.registration.schedule.domain.entity;
 
-import com.baomidou.mybatisplus.annotation.IdType;
-import com.baomidou.mybatisplus.annotation.TableField;
-import com.baomidou.mybatisplus.annotation.TableId;
-import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
 
 import java.time.LocalDateTime;
@@ -12,10 +8,8 @@ import java.time.LocalDateTime;
  * 医生档案实体。
  */
 @Data
-@TableName("t_doctor")
 public class Doctor {
 
-    @TableId(type = IdType.AUTO)
     private Long id;
 
     /** 关联登录账号 */
@@ -37,7 +31,6 @@ public class Doctor {
     private Integer status;
 
     /** 医生姓名（联查 t_user.real_name，非表字段） */
-    @TableField(exist = false)
     private String realName;
 
     private LocalDateTime createTime;

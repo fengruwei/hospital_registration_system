@@ -11,6 +11,9 @@ public interface DeptRepository {
 
     List<Dept> list(String keyword);
 
+    /** 查询启用科室。 */
+    List<Dept> listEnabled();
+
     Dept findById(Long id);
 
     void save(Dept dept);

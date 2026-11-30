@@ -39,6 +39,7 @@
         <jjwt.version>0.11.5</jjwt.version>
         <flyway.version>9.22.3</flyway.version>
         <mysql.version>8.0.33</mysql.version>
+        <testcontainers.version>1.21.3</testcontainers.version>
     </properties>
 
     <dependencyManagement>

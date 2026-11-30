@@ -80,7 +80,8 @@ const menus = computed(() => {
     { path: '/schedule-manage', title: '排班管理', icon: '🗓️', roles: ['ADMIN'] },
     { path: '/statistics', title: '统计看板', icon: '📊', roles: ['ADMIN'] },
     { path: '/system-config', title: '系统参数', icon: '⚙️', roles: ['ADMIN'] },
-    { path: '/operation-log', title: '操作日志', icon: '📝', roles: ['ADMIN'] }
+    { path: '/operation-log', title: '操作日志', icon: '📝', roles: ['ADMIN'] },
+    { path: '/rbac-manage', title: '角色与权限', icon: '🔐', roles: ['ADMIN'] }
   ]
   return all.filter((m) => m.roles.some((r) => userStore.roles.includes(r)))
 })

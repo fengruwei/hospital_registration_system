@@ -4,10 +4,11 @@ import com.hospital.registration.common.enums.ScheduleStatus;
 import com.hospital.registration.common.enums.SourceStatus;
 import com.hospital.registration.common.exception.BizException;
 import com.hospital.registration.schedule.application.dto.ScheduleUpdateCommand;
+import com.hospital.registration.schedule.application.dto.ScheduleAvailabilityView;
+import com.hospital.registration.schedule.application.dto.SourceView;
 import com.hospital.registration.schedule.domain.entity.Schedule;
 import com.hospital.registration.schedule.domain.entity.Source;
-import com.hospital.registration.schedule.infrastructure.mapper.ScheduleMapper;
-import com.hospital.registration.schedule.infrastructure.mapper.SourceMapper;
+import com.hospital.registration.schedule.domain.repository.ScheduleApplicationRepository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -35,10 +36,7 @@ import static org.mockito.Mockito.when;
 class ScheduleApplicationServiceTest {
 
     @Mock
-    private ScheduleMapper scheduleMapper;
-
-    @Mock
-    private SourceMapper sourceMapper;
+    private ScheduleApplicationRepository scheduleRepository;
 
     @Mock
     private StringRedisTemplate redisTemplate;
@@ -50,21 +48,22 @@ class ScheduleApplicationServiceTest {
     @DisplayName("有有效挂号时禁止修改医生")
     void update_rejectsStructuralChangeWithRegistrations() {
         Schedule schedule = currentSchedule();
-        when(scheduleMapper.selectById(1L)).thenReturn(schedule);
+        when(scheduleRepository.findSchedule(1L)).thenReturn(schedule);
 
         ScheduleUpdateCommand command = command();
         command.setDoctorId(2L);
 
         assertThrows(BizException.class, () -> service.update(1L, command, true));
-        verify(scheduleMapper, never()).updateById(any());
+        verify(scheduleRepository, never()).updateSchedule(any());
     }
 
     @Test
     @DisplayName("有有效挂号时允许调价和扩容")
     void update_allowsPriceChangeAndExpansionWithRegistrations() {
         Schedule schedule = currentSchedule();
-        when(scheduleMapper.selectById(1L)).thenReturn(schedule);
-        when(sourceMapper.selectList(any())).thenReturn(List.of(source(1, 1), source(2, 0)));
+        when(scheduleRepository.findSchedule(1L)).thenReturn(schedule);
+        when(scheduleRepository.findSources(1L))
+                .thenReturn(List.of(source(1, 1), source(2, 0)));
 
         ScheduleUpdateCommand command = command();
         command.setTotalNum(3);
@@ -73,17 +72,17 @@ class ScheduleApplicationServiceTest {
         service.update(1L, command, true);
 
         ArgumentCaptor<Source> captor = ArgumentCaptor.forClass(Source.class);
-        verify(sourceMapper).insert(captor.capture());
+        verify(scheduleRepository).insertSource(captor.capture());
         assertEquals(3, captor.getValue().getSourceNo());
-        verify(scheduleMapper).updateById(schedule);
+        verify(scheduleRepository).updateSchedule(schedule);
     }
 
     @Test
     @DisplayName("无有效挂号时可缩减未占用号源")
     void update_shrinksUnusedSourcesWithoutRegistrations() {
         Schedule schedule = currentSchedule();
-        when(scheduleMapper.selectById(1L)).thenReturn(schedule);
-        when(sourceMapper.selectList(any())).thenReturn(List.of(
+        when(scheduleRepository.findSchedule(1L)).thenReturn(schedule);
+        when(scheduleRepository.findSources(1L)).thenReturn(List.of(
                 source(1, SourceStatus.AVAILABLE.getCode()),
                 source(2, SourceStatus.AVAILABLE.getCode())));
 
@@ -92,7 +91,32 @@ class ScheduleApplicationServiceTest {
 
         service.update(1L, command, false);
 
-        verify(sourceMapper).deleteBatchIds(any());
+        verify(scheduleRepository).deleteSources(any());
+    }
+
+    @Test
+    @DisplayName("查询排班真实可用号源余量")
+    void availability_returnsRealCount() {
+        when(scheduleRepository.findSchedule(1L)).thenReturn(currentSchedule());
+        when(scheduleRepository.countAvailable(1L, SourceStatus.AVAILABLE.getCode())).thenReturn(1);
+
+        ScheduleAvailabilityView result = service.availability(1L);
+
+        assertEquals(2, result.getTotalNum());
+        assertEquals(1, result.getAvailableNum());
+    }
+
+    @Test
+    @DisplayName("查询排班可用号源详情")
+    void availableSources_returnsSourceDetails() {
+        when(scheduleRepository.findSchedule(1L)).thenReturn(currentSchedule());
+        when(scheduleRepository.findAvailable(1L, SourceStatus.AVAILABLE.getCode()))
+                .thenReturn(List.of(source(1, SourceStatus.AVAILABLE.getCode())));
+
+        List<SourceView> result = service.availableSources(1L);
+
+        assertEquals(1, result.size());
+        assertEquals(1, result.get(0).getSourceNo());
     }
 
     private Schedule currentSchedule() {

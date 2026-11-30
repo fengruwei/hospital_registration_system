@@ -1,17 +1,15 @@
 package com.hospital.registration.message.application;
 
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
-import com.hospital.registration.auth.application.SystemConfigApplicationService;
 import com.hospital.registration.auth.domain.model.SystemConfigKey;
+import com.hospital.registration.auth.domain.repository.SystemConfigValueProvider;
 import com.hospital.registration.common.enums.MessageType;
 import com.hospital.registration.common.enums.RegStatus;
 import com.hospital.registration.common.enums.CancelReason;
 import com.hospital.registration.registration.domain.entity.Registration;
+import com.hospital.registration.registration.domain.repository.RegistrationTaskRepository;
 import com.hospital.registration.registration.domain.service.RegistrationStateMachine;
-import com.hospital.registration.registration.infrastructure.mapper.RegistrationMapper;
 import com.hospital.registration.schedule.domain.entity.Schedule;
-import com.hospital.registration.schedule.infrastructure.mapper.ScheduleMapper;
+import com.hospital.registration.schedule.domain.repository.ScheduleQueryRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -34,34 +32,31 @@ import java.util.List;
 @RequiredArgsConstructor
 public class ScheduledTasks {
 
-    private final RegistrationMapper registrationMapper;
-    private final ScheduleMapper scheduleMapper;
+    private final RegistrationTaskRepository registrationTaskRepository;
+    private final ScheduleQueryRepository scheduleQueryRepository;
     private final MessageApplicationService messageApplicationService;
     private final RegistrationStateMachine stateMachine;
-    private final SystemConfigApplicationService systemConfigApplicationService;
+    private final SystemConfigValueProvider systemConfigValueProvider;
 
     /**
      * 就诊前一日提醒：每天 18:00 扫描明日待就诊的挂号单，推送站内信。
      */
     @Scheduled(cron = "0 0 18 * * ?")
     public void remindTomorrow() {
-        if (!systemConfigApplicationService.getBoolean(SystemConfigKey.VISIT_REMINDER_ENABLED)) {
+        if (!systemConfigValueProvider.getBoolean(SystemConfigKey.VISIT_REMINDER_ENABLED)) {
             log.info("就诊提醒已关闭，跳过本次推送");
             return;
         }
         LocalDate tomorrow = LocalDate.now().plusDays(1);
         // 查询明日排班
-        List<Schedule> schedules = scheduleMapper.selectList(
-                new LambdaQueryWrapper<Schedule>().eq(Schedule::getWorkDate, tomorrow));
+        List<Schedule> schedules = scheduleQueryRepository.findByWorkDate(tomorrow);
         if (schedules.isEmpty()) {
             return;
         }
         List<Long> scheduleIds = schedules.stream().map(Schedule::getId).toList();
         // 查询这些排班下待就诊的挂号单
-        List<Registration> regs = registrationMapper.selectList(
-                new LambdaQueryWrapper<Registration>()
-                        .in(Registration::getScheduleId, scheduleIds)
-                        .eq(Registration::getStatus, RegStatus.PENDING_VISIT.getCode()));
+        List<Registration> regs =
+                registrationTaskRepository.findPendingVisitByScheduleIds(scheduleIds);
         for (Registration reg : regs) {
             messageApplicationService.send(reg.getUserId(), MessageType.VISIT_REMIND, reg.getId(),
                     "就诊提醒", "您明日有就诊安排，请按时就诊。");
@@ -74,17 +69,15 @@ public class ScheduledTasks {
      */
     @Scheduled(fixedDelay = 300000, initialDelay = 60000)
     public void closeTimeoutOrders() {
-        int timeoutMinutes = systemConfigApplicationService.getInt(
+        int timeoutMinutes = systemConfigValueProvider.getInt(
                 SystemConfigKey.PAYMENT_TIMEOUT_MINUTES);
         LocalDateTime deadline = LocalDateTime.now().minusMinutes(timeoutMinutes);
-        List<Registration> regs = registrationMapper.selectList(
-                new LambdaQueryWrapper<Registration>()
-                        .eq(Registration::getStatus, RegStatus.PENDING_PAY.getCode())
-                        .lt(Registration::getCreateTime, deadline));
+        List<Registration> regs =
+                registrationTaskRepository.findPendingPayCreatedBefore(deadline);
         for (Registration reg : regs) {
             try {
                 stateMachine.onCancelled(reg, CancelReason.PAYMENT_TIMEOUT);
-                registrationMapper.updateById(reg);
+                updateRegistration(reg);
             } catch (Exception e) {
                 log.warn("关单失败 regId={}: {}", reg.getId(), e.getMessage());
             }
@@ -98,16 +91,14 @@ public class ScheduledTasks {
     @Scheduled(cron = "0 30 12 * * ?")
     public void markNoShow() {
         // 查询待就诊状态的挂号单
-        List<Registration> regs = registrationMapper.selectList(
-                new LambdaQueryWrapper<Registration>()
-                        .eq(Registration::getStatus, RegStatus.PENDING_VISIT.getCode()));
+        List<Registration> regs = registrationTaskRepository.findAllPendingVisit();
         int count = 0;
         for (Registration reg : regs) {
-            Schedule schedule = scheduleMapper.selectById(reg.getScheduleId());
+            Schedule schedule = scheduleQueryRepository.findById(reg.getScheduleId());
             if (schedule != null && schedule.getWorkDate().isBefore(LocalDate.now())) {
                 try {
                     stateMachine.onNoShow(reg);
-                    registrationMapper.updateById(reg);
+                    updateRegistration(reg);
                     count++;
                 } catch (Exception e) {
                     log.warn("爽约标记失败 regId={}: {}", reg.getId(), e.getMessage());
@@ -115,5 +106,9 @@ public class ScheduledTasks {
             }
         }
         log.info("爽约标记：处理 {} 条", count);
+    }
+
+    private void updateRegistration(Registration registration) {
+        registrationTaskRepository.updateStatusWithVersion(registration);
     }
 }

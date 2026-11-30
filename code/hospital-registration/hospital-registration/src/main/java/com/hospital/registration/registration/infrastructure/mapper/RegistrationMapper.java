@@ -5,13 +5,26 @@ import com.hospital.registration.registration.domain.entity.Registration;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Update;
 
 /**
  * 挂号单 Mapper（基础设施层）。
- * <p>乐观锁通过实体上的 @Version 字段由 MyBatis-Plus 自动处理。</p>
+ * <p>状态更新通过显式 version 条件实现乐观锁。</p>
  */
 @Mapper
 public interface RegistrationMapper extends BaseMapper<Registration> {
+
+    /**
+     * 带版本号条件更新挂号单状态。
+     *
+     * @param registration 挂号单
+     * @return 受影响行数
+     */
+    @Update("UPDATE t_registration " +
+            "SET status = #{status}, cancel_reason = #{cancelReason}, " +
+            "version = version + 1, update_time = NOW() " +
+            "WHERE id = #{id} AND version = #{version}")
+    int updateWithVersion(Registration registration);
 
     /**
      * 统计排班下未取消的挂号单数量。

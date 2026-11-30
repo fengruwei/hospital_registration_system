@@ -47,15 +47,17 @@
 | 分层边界（四层） | `backend/hospital-*/{controller,application,domain,infrastructure}` | 接入层/应用层/领域层/基础设施层 |
 | 领域模型（核心实体） | `backend/hospital-registration/domain/Registration.java` 等 | 挂号单、号源等实体（对应 3.4 类图） |
 | 状态机实现 | `backend/hospital-registration/domain/RegStatus.java` | 挂号单 7 状态枚举 + 状态迁移校验（对应 6.4） |
-| 号源并发扣减 | `backend/hospital-registration/application/RegistrationApplicationService.java` | Redis 原子 DECR + DB 唯一约束双保险（对应 6.7） |
-| 缓存实现 | `backend/hospital-registration/infrastructure/` | 号源余量/列表缓存、SETNX 互斥锁（对应 4.7、图 6-4） |
-| 支付幂等 | `backend/hospital-registration/application/PaymentApplicationService.java` | out_trade_no 唯一约束（对应 ADR-009） |
-| 消息生产者 | `backend/hospital-registration/application/event/` | 支付成功/停诊事件发布（对应 6.5） |
-| 消息消费者 | `backend/hospital-message/application/MessageEventHandler.java` | 事件订阅 → 写站内信（对应 6.5） |
+| 号源并发扣减 | `hospital-registration/.../SourceLockService.java` + `SourceLockRepositoryImpl.java` | Redis 原子 DECR + 具体号源行锁（对应 6.7） |
+| 号源查询 | `hospital-schedule/.../ScheduleApplicationService.java` | 实时余量与可用号源详情（对应 FR-12） |
+| 支付幂等与回调 | `hospital-registration/.../RegistrationApplicationService.java` | out_trade_no 幂等、SUCCESS/FAILED 回调（对应 ADR-009、FR-25） |
+| 消息生产者 | `hospital-common/.../common/event/` | 支付成功、支付失败、停诊事件（对应 6.5） |
+| 消息消费者 | `hospital-message/.../MessageNotificationListener.java` | 事件订阅 → 写站内信（对应 6.5） |
 | 定时任务 | `backend/hospital-app/config/ScheduledTaskConfig.java` | @Scheduled 关单/爽约/提醒（对应 6.1、图 6-3） |
 | 行级数据权限 | `backend/hospital-auth/infrastructure/DataPermissionInterceptor.java` | MyBatis-Plus 数据权限插件（对应 ADR-005） |
 | 全局异常处理 | `backend/hospital-app/GlobalExceptionHandler.java` | 统一 Result<T> + BizException 转译（对应 5.7） |
-| 认证拦截 | `backend/hospital-auth/infrastructure/JwtAuthFilter.java` | JWT 校验 + RBAC 鉴权（对应 6.10） |
+| 认证拦截 | `hospital-auth/.../JwtAuthenticationFilter.java` + `SecurityConfig.java` | JWT 校验 + 逐接口角色鉴权（对应 6.10） |
+| RBAC 配置 | `hospital-auth/.../RbacApplicationService.java` | 角色/权限查询与分配（对应 FR-03） |
+| 密码重置 | `hospital-auth/.../PasswordResetApplicationService.java` | Redis 一次性验证码重置密码（对应 FR-04） |
 | 个人信息维护 | `hospital-app/.../ProfileApplicationService.java` | 用户账号与医生档案同事务更新 |
 | 系统参数 | `hospital-auth/.../SystemConfigApplicationService.java` | 参数分页查询、类型校验与业务消费 |
 | 操作审计 | `hospital-app/.../audit/OperationLogAspect.java` | AOP 记录脱敏操作日志（对应 FR-06） |

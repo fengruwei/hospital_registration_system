@@ -4,6 +4,7 @@ import com.hospital.registration.auth.application.dto.SystemConfigUpdateCommand;
 import com.hospital.registration.auth.domain.model.SystemConfig;
 import com.hospital.registration.auth.domain.model.SystemConfigKey;
 import com.hospital.registration.auth.domain.repository.SystemConfigRepository;
+import com.hospital.registration.auth.domain.repository.SystemConfigValueProvider;
 import com.hospital.registration.common.api.PageResult;
 import com.hospital.registration.common.exception.BizException;
 import lombok.RequiredArgsConstructor;
@@ -18,7 +19,7 @@ import java.math.BigDecimal;
  */
 @Service
 @RequiredArgsConstructor
-public class SystemConfigApplicationService {
+public class SystemConfigApplicationService implements SystemConfigValueProvider {
 
     private static final long MAX_PAGE_SIZE = 100L;
 

@@ -1,6 +1,6 @@
 package com.hospital.registration.statistics.application;
 
-import com.hospital.registration.statistics.infrastructure.mapper.StatDailyMapper;
+import com.hospital.registration.statistics.domain.repository.StatisticsRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -15,7 +15,7 @@ import java.time.LocalDate;
 @RequiredArgsConstructor
 public class StatisticsAggregationApplicationService {
 
-    private final StatDailyMapper statDailyMapper;
+    private final StatisticsRepository statisticsRepository;
 
     /**
      * 重新计算指定日期区间的日统计汇总。
@@ -25,8 +25,7 @@ public class StatisticsAggregationApplicationService {
      */
     @Transactional
     public void rebuild(LocalDate start, LocalDate end) {
-        statDailyMapper.deleteRange(start, end);
-        statDailyMapper.rebuildRange(start, end);
+        statisticsRepository.rebuild(start, end);
     }
 
     /**

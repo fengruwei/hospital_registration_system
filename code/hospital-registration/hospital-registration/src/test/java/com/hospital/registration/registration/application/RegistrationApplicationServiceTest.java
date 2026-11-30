@@ -1,26 +1,24 @@
 package com.hospital.registration.registration.application;
 
+import com.hospital.registration.auth.domain.model.CurrentUser;
+import com.hospital.registration.auth.domain.repository.CurrentUserProvider;
 import com.hospital.registration.common.enums.PaymentStatus;
+import com.hospital.registration.common.enums.PaymentCallbackResult;
 import com.hospital.registration.common.enums.RegStatus;
 import com.hospital.registration.common.enums.CancelReason;
 import com.hospital.registration.common.enums.ScheduleStatus;
 import com.hospital.registration.common.event.PaymentSucceededEvent;
+import com.hospital.registration.common.event.PaymentFailedEvent;
 import com.hospital.registration.common.exception.BizException;
-import com.hospital.registration.auth.infrastructure.security.LoginUser;
-import com.hospital.registration.auth.infrastructure.security.UserContext;
 import com.hospital.registration.registration.application.dto.CreateRegistrationCommand;
 import com.hospital.registration.registration.domain.entity.Payment;
 import com.hospital.registration.registration.domain.entity.Registration;
+import com.hospital.registration.registration.domain.repository.RegistrationApplicationRepository;
 import com.hospital.registration.registration.domain.repository.RegistrationUsageRepository;
 import com.hospital.registration.registration.domain.service.RegistrationStateMachine;
 import com.hospital.registration.registration.domain.service.SourceLockService;
-import com.hospital.registration.registration.infrastructure.mapper.PaymentMapper;
-import com.hospital.registration.registration.infrastructure.mapper.RegistrationMapper;
 import com.hospital.registration.schedule.domain.entity.Schedule;
-import com.hospital.registration.schedule.infrastructure.mapper.ScheduleMapper;
-import com.hospital.registration.schedule.infrastructure.mapper.SourceMapper;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -30,6 +28,9 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
 
+import java.math.BigDecimal;
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -37,6 +38,8 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -47,16 +50,7 @@ import static org.mockito.Mockito.when;
 class RegistrationApplicationServiceTest {
 
     @Mock
-    private RegistrationMapper registrationMapper;
-
-    @Mock
-    private PaymentMapper paymentMapper;
-
-    @Mock
-    private ScheduleMapper scheduleMapper;
-
-    @Mock
-    private SourceMapper sourceMapper;
+    private RegistrationApplicationRepository registrationRepository;
 
     @Mock
     private SourceLockService sourceLockService;
@@ -69,6 +63,9 @@ class RegistrationApplicationServiceTest {
 
     @Mock
     private ApplicationEventPublisher eventPublisher;
+
+    @Mock
+    private CurrentUserProvider currentUserProvider;
 
     @InjectMocks
     private RegistrationApplicationService service;
@@ -86,45 +83,47 @@ class RegistrationApplicationServiceTest {
 
         reg = new Registration();
         reg.setId(10L);
+        reg.setUserId(4L);
+        reg.setDoctorId(1L);
         reg.setScheduleId(1L);
         reg.setStatus(RegStatus.PENDING_PAY.getCode());
-    }
+        reg.setOrderNo("ORDER-10");
+        reg.setAmount(new BigDecimal("20.00"));
 
-    @AfterEach
-    void tearDown() {
-        UserContext.clear();
+        lenient().when(currentUserProvider.currentUser())
+                .thenReturn(new CurrentUser(4L, List.of("PATIENT"), null));
     }
 
     @Test
     @DisplayName("支付成功：待支付 → 待就诊")
     void pay_success() {
-        when(paymentMapper.selectOne(any())).thenReturn(payment);
-        when(registrationMapper.selectById(10L)).thenReturn(reg);
+        when(registrationRepository.findPaymentByOutTradeNo("TEST_OUT_TRADE_NO")).thenReturn(payment);
+        when(registrationRepository.findRegistration(10L)).thenReturn(reg);
         Schedule schedule = new Schedule();
         schedule.setId(1L);
         schedule.setStatus(ScheduleStatus.NORMAL.getCode());
-        when(scheduleMapper.selectById(1L)).thenReturn(schedule);
+        when(registrationRepository.findSchedule(1L)).thenReturn(schedule);
 
         service.pay("TEST_OUT_TRADE_NO");
 
         assertEquals(PaymentStatus.SUCCESS.getCode(), payment.getStatus());
         verify(stateMachine).onPaid(reg);
-        verify(registrationMapper).updateById(reg);
+        verify(registrationRepository).updateRegistrationWithVersion(reg);
         verify(eventPublisher).publishEvent(any(PaymentSucceededEvent.class));
     }
 
     @Test
     @DisplayName("排班停诊后拒绝支付")
     void pay_rejectsStoppedSchedule() {
-        when(paymentMapper.selectOne(any())).thenReturn(payment);
-        when(registrationMapper.selectById(10L)).thenReturn(reg);
+        when(registrationRepository.findPaymentByOutTradeNo("TEST_OUT_TRADE_NO")).thenReturn(payment);
+        when(registrationRepository.findRegistration(10L)).thenReturn(reg);
         Schedule schedule = new Schedule();
         schedule.setId(1L);
         schedule.setStatus(ScheduleStatus.STOPPED.getCode());
-        when(scheduleMapper.selectById(1L)).thenReturn(schedule);
+        when(registrationRepository.findSchedule(1L)).thenReturn(schedule);
 
         assertThrows(BizException.class, () -> service.pay("TEST_OUT_TRADE_NO"));
-        verify(paymentMapper, never()).updateById(any());
+        verify(registrationRepository, never()).updatePayment(any());
         verify(stateMachine, never()).onPaid(any());
     }
 
@@ -133,13 +132,87 @@ class RegistrationApplicationServiceTest {
     void pay_idempotent() {
         // 支付单已成功
         payment.setStatus(PaymentStatus.SUCCESS.getCode());
-        when(paymentMapper.selectOne(any())).thenReturn(payment);
+        when(registrationRepository.findPaymentByOutTradeNo("TEST_OUT_TRADE_NO")).thenReturn(payment);
+        when(registrationRepository.findRegistration(10L)).thenReturn(reg);
 
         service.pay("TEST_OUT_TRADE_NO");
 
         // 不应再次流转状态机
         verify(stateMachine, never()).onPaid(any());
-        verify(registrationMapper, never()).updateById(any());
+        verify(registrationRepository, never()).updateRegistrationWithVersion(any());
+    }
+
+    @Test
+    @DisplayName("支付成功回调不依赖患者登录态并发布成功事件")
+    void paymentCallback_success() {
+        when(registrationRepository.findPaymentByOutTradeNo("TEST_OUT_TRADE_NO")).thenReturn(payment);
+        when(registrationRepository.findRegistration(10L)).thenReturn(reg);
+        Schedule schedule = new Schedule();
+        schedule.setId(1L);
+        schedule.setStatus(ScheduleStatus.NORMAL.getCode());
+        when(registrationRepository.findSchedule(1L)).thenReturn(schedule);
+
+        service.paymentCallback("TEST_OUT_TRADE_NO", PaymentCallbackResult.SUCCESS);
+
+        assertEquals(PaymentStatus.SUCCESS.getCode(), payment.getStatus());
+        verify(eventPublisher).publishEvent(any(PaymentSucceededEvent.class));
+    }
+
+    @Test
+    @DisplayName("支付失败回调更新支付单并发布失败事件")
+    void paymentCallback_failed() {
+        when(registrationRepository.findPaymentByOutTradeNo("TEST_OUT_TRADE_NO")).thenReturn(payment);
+        when(registrationRepository.findRegistration(10L)).thenReturn(reg);
+
+        service.paymentCallback("TEST_OUT_TRADE_NO", PaymentCallbackResult.FAILED);
+
+        assertEquals(PaymentStatus.FAILED.getCode(), payment.getStatus());
+        verify(eventPublisher).publishEvent(any(PaymentFailedEvent.class));
+        verify(stateMachine, never()).onPaid(any());
+        verify(registrationRepository, never()).updateRegistrationWithVersion(any());
+    }
+
+    @Test
+    @DisplayName("支付拒绝非本人订单")
+    void pay_rejectsOtherUsersOrder() {
+        reg.setUserId(5L);
+        when(registrationRepository.findPaymentByOutTradeNo("TEST_OUT_TRADE_NO")).thenReturn(payment);
+        when(registrationRepository.findRegistration(10L)).thenReturn(reg);
+
+        assertThrows(BizException.class, () -> service.pay("TEST_OUT_TRADE_NO"));
+
+        verify(registrationRepository, never()).updatePayment(any());
+        verify(stateMachine, never()).onPaid(any());
+    }
+
+    @Test
+    @DisplayName("取消拒绝非本人订单")
+    void cancel_rejectsOtherUsersOrder() {
+        reg.setStatus(RegStatus.PENDING_VISIT.getCode());
+        reg.setUserId(5L);
+        when(registrationRepository.findRegistration(10L)).thenReturn(reg);
+
+        assertThrows(BizException.class, () -> service.cancel(10L));
+
+        verify(registrationRepository, never()).updateRegistrationWithVersion(any());
+        verify(sourceLockService, never()).release(any(), any());
+    }
+
+    @Test
+    @DisplayName("挂号单乐观锁冲突时抛出业务异常")
+    void pay_rejectsConcurrentStateChange() {
+        when(registrationRepository.findPaymentByOutTradeNo("TEST_OUT_TRADE_NO")).thenReturn(payment);
+        when(registrationRepository.findRegistration(10L)).thenReturn(reg);
+        Schedule schedule = new Schedule();
+        schedule.setId(1L);
+        schedule.setStatus(ScheduleStatus.NORMAL.getCode());
+        when(registrationRepository.findSchedule(1L)).thenReturn(schedule);
+        doThrow(BizException.of(409, "挂号单状态已变更，请重试"))
+                .when(registrationRepository).updateRegistrationWithVersion(reg);
+
+        assertThrows(BizException.class, () -> service.pay("TEST_OUT_TRADE_NO"));
+
+        verify(eventPublisher, never()).publishEvent(any(PaymentSucceededEvent.class));
     }
 
     @Test
@@ -150,18 +223,18 @@ class RegistrationApplicationServiceTest {
         schedule.setDoctorId(1L);
         schedule.setStatus(0);
         schedule.setRegFee(new java.math.BigDecimal("20.00"));
-        when(scheduleMapper.selectById(1L)).thenReturn(schedule);
+        when(registrationRepository.findSchedule(1L)).thenReturn(schedule);
         when(sourceLockService.lock(1L)).thenReturn(100L);
-        when(registrationMapper.insert(any(Registration.class))).thenAnswer(invocation -> {
+        org.mockito.Mockito.doAnswer(invocation -> {
             Registration registration = invocation.getArgument(0);
             registration.setId(10L);
-            return 1;
-        });
+            return null;
+        }).when(registrationRepository).insertRegistration(any(Registration.class));
         org.mockito.Mockito.doAnswer(invocation -> {
             Payment created = invocation.getArgument(0);
             created.setId(20L);
-            return 1;
-        }).when(paymentMapper).insert(any(Payment.class));
+            return null;
+        }).when(registrationRepository).insertPayment(any(Payment.class));
 
         CreateRegistrationCommand command = new CreateRegistrationCommand();
         command.setScheduleId(1L);
@@ -169,7 +242,7 @@ class RegistrationApplicationServiceTest {
 
         assertNotNull(registration.getOrderNo());
         ArgumentCaptor<Payment> captor = ArgumentCaptor.forClass(Payment.class);
-        verify(paymentMapper).insert(captor.capture());
+        verify(registrationRepository).insertPayment(captor.capture());
         assertEquals(registration.getOrderNo(), captor.getValue().getOutTradeNo());
     }
 
@@ -178,11 +251,9 @@ class RegistrationApplicationServiceTest {
     void checkIn_rejectsPatient() {
         reg.setDoctorId(1L);
         reg.setStatus(RegStatus.PENDING_VISIT.getCode());
-        when(registrationMapper.selectById(10L)).thenReturn(reg);
-        LoginUser patient = new LoginUser();
-        patient.setUserId(4L);
-        patient.setRoles(java.util.List.of("PATIENT"));
-        UserContext.set(patient);
+        when(registrationRepository.findRegistration(10L)).thenReturn(reg);
+        when(currentUserProvider.currentUser())
+                .thenReturn(new CurrentUser(4L, List.of("PATIENT"), null));
 
         assertThrows(BizException.class, () -> service.checkIn(10L));
         verify(stateMachine, never()).onCheckIn(any());
@@ -194,14 +265,14 @@ class RegistrationApplicationServiceTest {
         reg.setId(21L);
         reg.setScheduleId(8L);
         reg.setStatus(RegStatus.PENDING_VISIT.getCode());
-        when(registrationMapper.selectList(any()))
+        when(registrationRepository.findPendingBySchedule(any(), any()))
                 .thenReturn(java.util.List.of(reg));
 
         int count = service.stopBySchedule(8L);
 
         assertEquals(1, count);
         verify(stateMachine).onScheduleStopped(reg);
-        verify(registrationMapper).updateById(reg);
+        verify(registrationRepository).updateRegistrationWithVersion(reg);
     }
 
     @Test
@@ -210,13 +281,13 @@ class RegistrationApplicationServiceTest {
         reg.setId(22L);
         reg.setScheduleId(8L);
         reg.setStatus(RegStatus.PENDING_PAY.getCode());
-        when(registrationMapper.selectList(any()))
+        when(registrationRepository.findPendingBySchedule(any(), any()))
                 .thenReturn(java.util.List.of(reg));
 
         int count = service.stopBySchedule(8L);
 
         assertEquals(1, count);
         verify(stateMachine).onCancelled(reg, CancelReason.DOCTOR_STOPPED);
-        verify(registrationMapper).updateById(reg);
+        verify(registrationRepository).updateRegistrationWithVersion(reg);
     }
 }

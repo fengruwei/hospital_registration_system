@@ -4,15 +4,14 @@ import com.hospital.registration.app.application.dto.PasswordUpdateCommand;
 import com.hospital.registration.app.application.dto.ProfileUpdateCommand;
 import com.hospital.registration.app.application.dto.ProfileView;
 import com.hospital.registration.auth.domain.entity.User;
+import com.hospital.registration.auth.domain.model.CurrentUser;
+import com.hospital.registration.auth.domain.repository.CurrentUserProvider;
 import com.hospital.registration.auth.domain.repository.UserRepository;
-import com.hospital.registration.auth.infrastructure.security.LoginUser;
-import com.hospital.registration.auth.infrastructure.security.UserContext;
 import com.hospital.registration.common.exception.BizException;
 import com.hospital.registration.schedule.domain.entity.Dept;
 import com.hospital.registration.schedule.domain.entity.Doctor;
 import com.hospital.registration.schedule.domain.repository.DeptRepository;
 import com.hospital.registration.schedule.domain.repository.DoctorRepository;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -49,13 +48,11 @@ class ProfileApplicationServiceTest {
     @Mock
     private BCryptPasswordEncoder passwordEncoder;
 
+    @Mock
+    private CurrentUserProvider currentUserProvider;
+
     @InjectMocks
     private ProfileApplicationService service;
-
-    @AfterEach
-    void tearDown() {
-        UserContext.clear();
-    }
 
     @Test
     @DisplayName("医生个人信息查询返回脱敏联系方式与医生档案")
@@ -133,10 +130,7 @@ class ProfileApplicationServiceTest {
     }
 
     private void setLogin(Long userId, boolean doctor) {
-        LoginUser loginUser = new LoginUser();
-        loginUser.setUserId(userId);
-        loginUser.setUsername("doctor_li");
-        loginUser.setRoles(List.of(doctor ? "DOCTOR" : "PATIENT"));
-        UserContext.set(loginUser);
+        when(currentUserProvider.currentUser()).thenReturn(
+                new CurrentUser(userId, List.of(doctor ? "DOCTOR" : "PATIENT"), null));
     }
 }

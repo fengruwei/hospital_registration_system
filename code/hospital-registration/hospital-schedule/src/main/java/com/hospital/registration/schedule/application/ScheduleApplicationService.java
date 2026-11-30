@@ -1,15 +1,15 @@
 package com.hospital.registration.schedule.application;
 
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.hospital.registration.common.enums.ScheduleStatus;
 import com.hospital.registration.common.enums.SourceStatus;
 import com.hospital.registration.common.exception.BizException;
 import com.hospital.registration.schedule.application.dto.PublishScheduleCommand;
+import com.hospital.registration.schedule.application.dto.ScheduleAvailabilityView;
 import com.hospital.registration.schedule.application.dto.ScheduleUpdateCommand;
+import com.hospital.registration.schedule.application.dto.SourceView;
 import com.hospital.registration.schedule.domain.entity.Schedule;
 import com.hospital.registration.schedule.domain.entity.Source;
-import com.hospital.registration.schedule.infrastructure.mapper.ScheduleMapper;
-import com.hospital.registration.schedule.infrastructure.mapper.SourceMapper;
+import com.hospital.registration.schedule.domain.repository.ScheduleApplicationRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -34,8 +34,7 @@ public class ScheduleApplicationService {
 
     private static final String SOURCE_CACHE_PREFIX = "schedule:source:";
 
-    private final ScheduleMapper scheduleMapper;
-    private final SourceMapper sourceMapper;
+    private final ScheduleApplicationRepository scheduleRepository;
     private final StringRedisTemplate redisTemplate;
 
     /**
@@ -44,11 +43,9 @@ public class ScheduleApplicationService {
     @Transactional
     public Long publish(PublishScheduleCommand command) {
         // 校验：同一医生同一时段不能重复排班
-        long exist = scheduleMapper.selectCount(new LambdaQueryWrapper<Schedule>()
-                .eq(Schedule::getDoctorId, command.getDoctorId())
-                .eq(Schedule::getWorkDate, command.getWorkDate())
-                .eq(Schedule::getPeriod, command.getPeriod())
-                .eq(Schedule::getStatus, 0));
+        long exist = scheduleRepository.countDoctorConflict(
+                command.getDoctorId(), command.getWorkDate(), command.getPeriod(),
+                null, ScheduleStatus.NORMAL.getCode());
         if (exist > 0) {
             throw BizException.of(409, "该医生此时段已有排班");
         }
@@ -60,8 +57,8 @@ public class ScheduleApplicationService {
         schedule.setPeriod(command.getPeriod());
         schedule.setTotalNum(command.getTotalNum());
         schedule.setRegFee(command.getRegFee());
-        schedule.setStatus(0);
-        scheduleMapper.insert(schedule);
+        schedule.setStatus(ScheduleStatus.NORMAL.getCode());
+        scheduleRepository.insertSchedule(schedule);
 
         // 批量生成号源
         List<Source> sources = new ArrayList<>(command.getTotalNum());
@@ -69,10 +66,10 @@ public class ScheduleApplicationService {
             Source source = new Source();
             source.setScheduleId(schedule.getId());
             source.setSourceNo(i);
-            source.setStatus(0);
+            source.setStatus(SourceStatus.AVAILABLE.getCode());
             sources.add(source);
         }
-        sources.forEach(sourceMapper::insert);
+        sources.forEach(scheduleRepository::insertSource);
         return schedule.getId();
     }
 
@@ -81,17 +78,17 @@ public class ScheduleApplicationService {
      */
     @Transactional
     public void stop(Long scheduleId) {
-        Schedule schedule = scheduleMapper.selectById(scheduleId);
+        Schedule schedule = scheduleRepository.findSchedule(scheduleId);
         if (schedule == null) {
             throw BizException.of(404, "排班不存在");
         }
-        schedule.setStatus(1);
-        scheduleMapper.updateById(schedule);
+        schedule.setStatus(ScheduleStatus.STOPPED.getCode());
+        scheduleRepository.updateSchedule(schedule);
         // 未占用的号源置为不可用（状态置为 2 占用态可避免被锁定，这里用 status=2 表示失效）
-        sourceMapper.update(null, new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<Source>()
-                .eq(Source::getScheduleId, scheduleId)
-                .eq(Source::getStatus, 0)
-                .set(Source::getStatus, 2));
+        scheduleRepository.invalidateAvailableSources(
+                scheduleId,
+                SourceStatus.AVAILABLE.getCode(),
+                SourceStatus.OCCUPIED.getCode());
         evictSourceCache(scheduleId);
     }
 
@@ -105,7 +102,7 @@ public class ScheduleApplicationService {
     @Transactional
     public void update(Long scheduleId, ScheduleUpdateCommand command,
                        boolean hasBlockingRegistrations) {
-        Schedule schedule = scheduleMapper.selectById(scheduleId);
+        Schedule schedule = scheduleRepository.findSchedule(scheduleId);
         if (schedule == null) {
             throw BizException.of(404, "排班不存在");
         }
@@ -119,12 +116,9 @@ public class ScheduleApplicationService {
             }
         }
 
-        long conflict = scheduleMapper.selectCount(new LambdaQueryWrapper<Schedule>()
-                .eq(Schedule::getDoctorId, command.getDoctorId())
-                .eq(Schedule::getWorkDate, command.getWorkDate())
-                .eq(Schedule::getPeriod, command.getPeriod())
-                .eq(Schedule::getStatus, ScheduleStatus.NORMAL.getCode())
-                .ne(Schedule::getId, scheduleId));
+        long conflict = scheduleRepository.countDoctorConflict(
+                command.getDoctorId(), command.getWorkDate(), command.getPeriod(),
+                scheduleId, ScheduleStatus.NORMAL.getCode());
         if (conflict > 0) {
             throw BizException.of(409, "该医生此日期时段已有排班");
         }
@@ -136,7 +130,7 @@ public class ScheduleApplicationService {
         schedule.setPeriod(command.getPeriod());
         schedule.setTotalNum(command.getTotalNum());
         schedule.setRegFee(command.getRegFee());
-        scheduleMapper.updateById(schedule);
+        scheduleRepository.updateSchedule(schedule);
 
         syncSources(scheduleId, previousTotal, command.getTotalNum(), hasBlockingRegistrations);
         evictSourceCache(scheduleId);
@@ -146,7 +140,45 @@ public class ScheduleApplicationService {
      * 查询某科室某日期的排班列表（患者端号源查询入口）。
      */
     public List<Schedule> listByDeptAndDate(Long deptId, LocalDate workDate) {
-        return scheduleMapper.listByDeptAndDate(deptId, workDate);
+        return scheduleRepository.listByDeptAndDate(deptId, workDate);
+    }
+
+    /**
+     * 查询排班可用号源余量。
+     *
+     * @param scheduleId 排班 ID
+     * @return 号源余量
+     */
+    public ScheduleAvailabilityView availability(Long scheduleId) {
+        Schedule schedule = requireSchedule(scheduleId);
+        int available = scheduleRepository.countAvailable(
+                scheduleId, SourceStatus.AVAILABLE.getCode());
+        return new ScheduleAvailabilityView(
+                schedule.getId(), schedule.getTotalNum(), available);
+    }
+
+    /**
+     * 查询排班可用号源详情。
+     *
+     * @param scheduleId 排班 ID
+     * @return 可用号源列表
+     */
+    public List<SourceView> availableSources(Long scheduleId) {
+        requireSchedule(scheduleId);
+        return scheduleRepository.findAvailable(
+                        scheduleId, SourceStatus.AVAILABLE.getCode())
+                .stream()
+                .map(source -> new SourceView(
+                        source.getId(), source.getSourceNo(), source.getStatus()))
+                .toList();
+    }
+
+    private Schedule requireSchedule(Long scheduleId) {
+        Schedule schedule = scheduleRepository.findSchedule(scheduleId);
+        if (schedule == null) {
+            throw BizException.of(404, "排班不存在");
+        }
+        return schedule;
     }
 
     private void requireStructureUnchanged(Schedule schedule, ScheduleUpdateCommand command) {
@@ -161,9 +193,7 @@ public class ScheduleApplicationService {
 
     private void syncSources(Long scheduleId, int previousTotal, int newTotal,
                              boolean hasBlockingRegistrations) {
-        List<Source> sources = sourceMapper.selectList(new LambdaQueryWrapper<Source>()
-                .eq(Source::getScheduleId, scheduleId)
-                .orderByAsc(Source::getSourceNo));
+        List<Source> sources = scheduleRepository.findSources(scheduleId);
         Set<Integer> existingNumbers = new HashSet<>();
         sources.forEach(source -> existingNumbers.add(source.getSourceNo()));
 
@@ -189,7 +219,8 @@ public class ScheduleApplicationService {
                 throw BizException.of(409, "待删除号源中存在已占用号源");
             }
             if (!removable.isEmpty()) {
-                sourceMapper.deleteBatchIds(removable.stream().map(Source::getId).toList());
+                scheduleRepository.deleteSources(
+                        removable.stream().map(Source::getId).toList());
             }
         }
     }
@@ -199,7 +230,7 @@ public class ScheduleApplicationService {
         source.setScheduleId(scheduleId);
         source.setSourceNo(sourceNo);
         source.setStatus(SourceStatus.AVAILABLE.getCode());
-        sourceMapper.insert(source);
+        scheduleRepository.insertSource(source);
     }
 
     private void evictSourceCache(Long scheduleId) {

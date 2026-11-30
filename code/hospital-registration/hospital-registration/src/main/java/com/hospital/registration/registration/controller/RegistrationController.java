@@ -1,6 +1,6 @@
 package com.hospital.registration.registration.controller;
 
-import com.hospital.registration.auth.infrastructure.security.UserContext;
+import com.hospital.registration.auth.domain.repository.CurrentUserProvider;
 import com.hospital.registration.common.api.Result;
 import com.hospital.registration.common.audit.AuditLog;
 import com.hospital.registration.common.exception.BizException;
@@ -29,12 +29,13 @@ import org.springframework.web.bind.annotation.RestController;
 public class RegistrationController {
 
     private final RegistrationApplicationService registrationApplicationService;
+    private final CurrentUserProvider currentUserProvider;
 
     @Operation(summary = "创建挂号（锁定号源）")
     @PostMapping("/create")
     public Result<Registration> create(@Valid @RequestBody CreateRegistrationCommand command) {
         // 患者只能为自己挂号（行级隔离）
-        Long userId = UserContext.getUserId();
+        Long userId = currentUserProvider.currentUserId();
         if (userId == null) {
             throw BizException.of(401, "未登录");
         }

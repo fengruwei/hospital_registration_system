@@ -52,10 +52,10 @@ const pageSize = ref(10)
 const total = ref(0)
 
 const bizTypeMap = {
-  0: '就诊提醒', 1: '停诊通知', 2: '支付通知', 3: '系统通知'
+  0: '就诊提醒', 1: '停诊通知', 2: '支付通知', 3: '系统通知', 4: '支付失败通知'
 }
 const bizTypeTagMap = {
-  0: 'primary', 1: 'warning', 2: 'success', 3: 'info'
+  0: 'primary', 1: 'warning', 2: 'success', 3: 'info', 4: 'danger'
 }
 
 function bizTypeText(t) {

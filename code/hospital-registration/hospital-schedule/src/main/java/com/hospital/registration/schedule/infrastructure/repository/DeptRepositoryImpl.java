@@ -1,6 +1,7 @@
 package com.hospital.registration.schedule.infrastructure.repository;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.hospital.registration.common.exception.BizException;
 import com.hospital.registration.schedule.domain.entity.Dept;
 import com.hospital.registration.schedule.domain.entity.Doctor;
 import com.hospital.registration.schedule.domain.repository.DeptRepository;
@@ -37,6 +38,13 @@ public class DeptRepositoryImpl implements DeptRepository {
     }
 
     @Override
+    public List<Dept> listEnabled() {
+        return deptMapper.selectList(new LambdaQueryWrapper<Dept>()
+                .eq(Dept::getStatus, 1)
+                .orderByAsc(Dept::getId));
+    }
+
+    @Override
     public Dept findById(Long id) {
         return deptMapper.selectById(id);
     }
@@ -46,7 +54,9 @@ public class DeptRepositoryImpl implements DeptRepository {
         if (dept.getId() == null) {
             deptMapper.insert(dept);
         } else {
-            deptMapper.updateById(dept);
+            if (deptMapper.updateById(dept) != 1) {
+                throw BizException.of(409, "科室信息已变更，请重试");
+            }
         }
     }
 

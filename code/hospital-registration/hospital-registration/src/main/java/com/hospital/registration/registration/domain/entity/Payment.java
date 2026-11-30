@@ -1,8 +1,5 @@
 package com.hospital.registration.registration.domain.entity;
 
-import com.baomidou.mybatisplus.annotation.IdType;
-import com.baomidou.mybatisplus.annotation.TableId;
-import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
 
 import java.math.BigDecimal;
@@ -12,10 +9,8 @@ import java.time.LocalDateTime;
  * 支付单实体。
  */
 @Data
-@TableName("t_payment")
 public class Payment {
 
-    @TableId(type = IdType.AUTO)
     private Long id;
 
     /** 关联挂号单 */

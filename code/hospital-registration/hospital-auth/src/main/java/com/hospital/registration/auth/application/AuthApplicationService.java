@@ -5,8 +5,8 @@ import com.hospital.registration.auth.application.dto.LoginResult;
 import com.hospital.registration.auth.application.dto.RegisterCommand;
 import com.hospital.registration.auth.domain.entity.User;
 import com.hospital.registration.auth.domain.repository.RolePermissionRepository;
+import com.hospital.registration.auth.domain.repository.TokenIssuer;
 import com.hospital.registration.auth.domain.repository.UserRepository;
-import com.hospital.registration.auth.infrastructure.security.JwtUtil;
 import com.hospital.registration.common.enums.UserType;
 import com.hospital.registration.common.exception.BizException;
 import lombok.RequiredArgsConstructor;
@@ -24,9 +24,11 @@ import java.util.List;
 @RequiredArgsConstructor
 public class AuthApplicationService {
 
+    private static final String PATIENT_ROLE_CODE = "PATIENT";
+
     private final UserRepository userRepository;
     private final RolePermissionRepository rolePermissionRepository;
-    private final JwtUtil jwtUtil;
+    private final TokenIssuer tokenIssuer;
     private final BCryptPasswordEncoder passwordEncoder;
 
     /**
@@ -42,7 +44,7 @@ public class AuthApplicationService {
             throw BizException.of(401, "用户名或密码错误");
         }
         List<String> roles = rolePermissionRepository.findRoleCodesByUserId(user.getId());
-        String token = jwtUtil.generate(user.getId(), user.getUsername(), roles);
+        String token = tokenIssuer.generate(user.getId(), user.getUsername(), roles);
         return new LoginResult(token, user.getId(), user.getUsername(), user.getRealName(), roles);
     }
 
@@ -62,6 +64,7 @@ public class AuthApplicationService {
         user.setUserType(UserType.PATIENT.getCode());
         user.setStatus(1);
         userRepository.save(user);
+        userRepository.assignRole(user.getId(), PATIENT_ROLE_CODE);
     }
 
     /**

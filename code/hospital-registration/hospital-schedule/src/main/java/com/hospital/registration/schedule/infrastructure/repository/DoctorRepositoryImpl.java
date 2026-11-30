@@ -1,5 +1,6 @@
 package com.hospital.registration.schedule.infrastructure.repository;
 
+import com.hospital.registration.common.exception.BizException;
 import com.hospital.registration.schedule.domain.entity.Doctor;
 import com.hospital.registration.schedule.domain.model.DoctorAdminView;
 import com.hospital.registration.schedule.domain.repository.DoctorRepository;
@@ -29,6 +30,11 @@ public class DoctorRepositoryImpl implements DoctorRepository {
     }
 
     @Override
+    public List<Doctor> listEnabledByDept(Long deptId) {
+        return doctorMapper.selectWithRealName(deptId);
+    }
+
+    @Override
     public Doctor findById(Long id) {
         return doctorMapper.selectById(id);
     }
@@ -43,7 +49,9 @@ public class DoctorRepositoryImpl implements DoctorRepository {
         if (doctor.getId() == null) {
             doctorMapper.insert(doctor);
         } else {
-            doctorMapper.updateById(doctor);
+            if (doctorMapper.updateById(doctor) != 1) {
+                throw BizException.of(409, "医生信息已变更，请重试");
+            }
         }
     }
 }

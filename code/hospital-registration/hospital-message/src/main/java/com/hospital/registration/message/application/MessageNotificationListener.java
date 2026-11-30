@@ -1,12 +1,13 @@
 package com.hospital.registration.message.application;
 
 import com.hospital.registration.common.event.PaymentSucceededEvent;
+import com.hospital.registration.common.event.PaymentFailedEvent;
 import com.hospital.registration.common.event.ScheduleStoppedEvent;
 import com.hospital.registration.common.enums.CancelReason;
 import com.hospital.registration.common.enums.MessageType;
 import com.hospital.registration.common.enums.RegStatus;
 import com.hospital.registration.registration.domain.entity.Registration;
-import com.hospital.registration.registration.infrastructure.mapper.RegistrationMapper;
+import com.hospital.registration.registration.domain.repository.RegistrationTaskRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -23,7 +24,7 @@ import java.util.List;
 @RequiredArgsConstructor
 public class MessageNotificationListener {
 
-    private final RegistrationMapper registrationMapper;
+    private final RegistrationTaskRepository registrationTaskRepository;
     private final MessageApplicationService messageApplicationService;
 
     /**
@@ -33,7 +34,7 @@ public class MessageNotificationListener {
      */
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onScheduleStopped(ScheduleStoppedEvent event) {
-        List<Registration> registrations = registrationMapper.selectStoppedBySchedule(
+        List<Registration> registrations = registrationTaskRepository.findStoppedBySchedule(
                 event.getScheduleId(),
                 CancelReason.DOCTOR_STOPPED.getCode(),
                 RegStatus.CANCELLED.getCode(),
@@ -67,5 +68,22 @@ public class MessageNotificationListener {
                 "您的挂号已支付成功，订单号：" + event.getOrderNo()
                         + "，挂号费：" + event.getAmount().toPlainString() + " 元。");
         log.info("支付成功通知已处理 registrationId={}", event.getRegistrationId());
+    }
+
+    /**
+     * 支付失败后发送失败通知。
+     *
+     * @param event 支付失败事件
+     */
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void onPaymentFailed(PaymentFailedEvent event) {
+        messageApplicationService.sendIfAbsent(
+                event.getUserId(),
+                MessageType.PAY_FAIL_NOTICE,
+                event.getRegistrationId(),
+                "支付失败通知",
+                "您的挂号支付失败，订单号：" + event.getOrderNo()
+                        + "，可在待支付订单中重新支付。");
+        log.info("支付失败通知已处理 registrationId={}", event.getRegistrationId());
     }
 }

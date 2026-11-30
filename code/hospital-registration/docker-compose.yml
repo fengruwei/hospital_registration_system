@@ -13,8 +13,8 @@ services:
       - --character-set-server=utf8mb4
       - --collation-server=utf8mb4_unicode_ci
       - --default-time-zone=+08:00
-    ports:
-      - "3306:3306"
+    expose:
+      - "3306"
     volumes:
       - mysql-data:/var/lib/mysql
     healthcheck:
@@ -52,13 +52,49 @@ services:
       REDIS_HOST: redis
       JWT_SECRET: ${JWT_SECRET:-default-jwt-secret-key-for-hospital-registration-123456}
       TZ: Asia/Shanghai
-    ports:
-      - "8080:8080"
+    expose:
+      - "8080"
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8080/v3/api-docs"]
+      test: ["CMD", "curl", "-f", "http://localhost:8080/actuator/health"]
       interval: 30s
       timeout: 5s
       retries: 5
 
+  nginx:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: hospital-nginx
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "-", "http://localhost/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+
+  db-backup:
+    image: mysql:8.0
+    container_name: hospital-db-backup
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      DB_USERNAME: root
+      DB_PASSWORD: ${DB_PASSWORD:-root}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-7}
+      TZ: Asia/Shanghai
+    volumes:
+      - ./scripts/backup-mysql.sh:/usr/local/bin/backup-mysql.sh:ro
+      - mysql-backups:/backups
+    command: ["sh", "/usr/local/bin/backup-mysql.sh"]
+
 volumes:
   mysql-data:
+  mysql-backups:

@@ -9,7 +9,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 就诊记录归档用例编排。
+ * 就诊完成用例编排。
  */
 @Service
 @RequiredArgsConstructor
@@ -19,7 +19,7 @@ public class VisitCompletionApplicationService {
     private final VisitApplicationService visitApplicationService;
 
     /**
-     * 保存就诊记录并完成挂号单，两个操作必须在同一事务内完成。
+     * 保存就诊记录并完成挂号单，不执行 FR-22 历史归档。
      *
      * @param command 完成就诊命令
      */
