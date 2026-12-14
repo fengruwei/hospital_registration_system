@@ -3,6 +3,7 @@ package com.hospital.registration.auth.application;
 import com.hospital.registration.auth.application.dto.PasswordResetConfirmCommand;
 import com.hospital.registration.auth.domain.entity.User;
 import com.hospital.registration.auth.domain.repository.PasswordResetCodeRepository;
+import com.hospital.registration.auth.domain.repository.PasswordResetCodeSender;
 import com.hospital.registration.auth.domain.repository.UserRepository;
 import com.hospital.registration.common.exception.BizException;
 import org.junit.jupiter.api.DisplayName;
@@ -38,6 +39,9 @@ class PasswordResetApplicationServiceTest {
     private PasswordResetCodeRepository passwordResetCodeRepository;
 
     @Mock
+    private PasswordResetCodeSender passwordResetCodeSender;
+
+    @Mock
     private BCryptPasswordEncoder passwordEncoder;
 
     @InjectMocks
@@ -46,14 +50,18 @@ class PasswordResetApplicationServiceTest {
     @Test
     @DisplayName("存在账号时生成 6 位验证码并写入 Redis 仓储")
     void request_existingUserStoresCode() {
+        User user = new User();
+        user.setPhone("138****0004");
         when(userRepository.findByUsername("patient_zhang"))
-                .thenReturn(Optional.of(new User()));
+                .thenReturn(Optional.of(user));
 
         service.request(" patient_zhang ");
 
         ArgumentCaptor<String> codeCaptor = ArgumentCaptor.forClass(String.class);
         verify(passwordResetCodeRepository).save(
                 eq("patient_zhang"), codeCaptor.capture(), eq(Duration.ofMinutes(5)));
+        verify(passwordResetCodeSender).send(
+                "patient_zhang", "138****0004", codeCaptor.getValue(), Duration.ofMinutes(5));
         assertEquals(6, codeCaptor.getValue().length());
     }
 

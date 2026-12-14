@@ -9,12 +9,23 @@ const request = axios.create({
   timeout: 15000
 })
 
+function createRequestNonce() {
+  if (globalThis.crypto?.randomUUID) {
+    return globalThis.crypto.randomUUID()
+  }
+  return `${Date.now()}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`
+}
+
 // 请求拦截器：自动携带 token
 request.interceptors.request.use(
   (config) => {
     const userStore = useUserStore()
     if (userStore.token) {
       config.headers.Authorization = `Bearer ${userStore.token}`
+    }
+    const method = (config.method || 'get').toLowerCase()
+    if (!['get', 'head', 'options'].includes(method)) {
+      config.headers['X-Request-Nonce'] = createRequestNonce()
     }
     return config
   },
@@ -41,7 +52,8 @@ request.interceptors.response.use(
     return Promise.reject(new Error(res.message || '操作失败'))
   },
   (error) => {
-    ElMessage.error(error.message || '网络请求失败')
+    const message = error.response?.data?.message || error.message || '网络请求失败'
+    ElMessage.error(message)
     return Promise.reject(error)
   }
 )

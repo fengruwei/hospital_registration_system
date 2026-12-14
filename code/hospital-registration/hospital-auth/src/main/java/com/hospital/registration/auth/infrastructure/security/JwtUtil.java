@@ -12,6 +12,7 @@ import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
 import java.util.Date;
 import java.util.List;
+import java.util.UUID;
 
 /**
  * JWT 工具类：生成与解析 Token。
@@ -23,7 +24,7 @@ public class JwtUtil implements TokenIssuer {
     @Value("${jwt.secret}")
     private String secret;
 
-    @Value("${jwt.expire-seconds:86400}")
+    @Value("${jwt.expire-seconds:7200}")
     private long expireSeconds;
 
     private SecretKey key() {
@@ -41,9 +42,11 @@ public class JwtUtil implements TokenIssuer {
     public String generate(Long userId, String username, List<String> roles) {
         Date now = new Date();
         return Jwts.builder()
+                .setId(UUID.randomUUID().toString().replace("-", ""))
                 .setSubject(username)
                 .claim("userId", userId)
                 .claim("roles", roles)
+                .claim("nonce", UUID.randomUUID().toString().replace("-", ""))
                 .setIssuedAt(now)
                 .setExpiration(new Date(now.getTime() + expireSeconds * 1000))
                 .signWith(key(), SignatureAlgorithm.HS256)

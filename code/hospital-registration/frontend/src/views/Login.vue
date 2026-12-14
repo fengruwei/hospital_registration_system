@@ -24,6 +24,9 @@
             <template #prefix><el-icon><Lock /></el-icon></template>
           </el-input>
         </el-form-item>
+        <div class="forgot-link">
+          <el-link type="primary" @click="$router.push('/forgot-password')">忘记密码？</el-link>
+        </div>
         <el-form-item>
           <el-button type="primary" size="large" style="width: 100%" :loading="loading" @click="handleLogin">
             登 录
@@ -116,6 +119,10 @@ async function handleLogin() {
   text-align: center;
   font-size: 14px;
   color: #666;
+}
+.forgot-link {
+  margin: -8px 0 16px;
+  text-align: right;
 }
 .tip {
   color: #999;

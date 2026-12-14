@@ -15,7 +15,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * 就诊记录归档编排测试。
+ * 就诊记录保存编排测试。
  */
 @ExtendWith(MockitoExtension.class)
 class VisitCompletionApplicationServiceTest {
@@ -30,7 +30,7 @@ class VisitCompletionApplicationServiceTest {
     private VisitCompletionApplicationService service;
 
     @Test
-    @DisplayName("完成就诊时先归档记录再完成挂号单")
+    @DisplayName("完成就诊时先保存记录再完成挂号单")
     void complete_recordsVisitAndCompletesRegistration() {
         Registration registration = new Registration();
         registration.setId(10L);

@@ -21,8 +21,9 @@
 | 2026-11-30 | P0 安全与一致性加固               | hospital-module-generator + hospital-arch-doc-sync | 注册未绑定患者角色；接口默认放行；单号查询缺少归属校验；号源锁重新查询“最新锁定行”在并发下可能串号 | 注册绑定 PATIENT；接口默认认证并按角色授权；支付/取消/查询校验归属；改为具体号源行锁；检查所有 updateById 影响行数 | 否（记录 check-layering.py 子目录漏检问题） |
 | 2026-11-30 | P1 明确缺失功能补齐               | hospital-module-generator + hospital-arch-doc-sync | RBAC 只有表没有维护入口；号源余量使用总数假数据；密码只有修改没有重置；支付只有成功通知 | 增加 RBAC 接口和页面；增加号源余量/详情接口；Redis 一次性验证码重置；增加 SUCCESS/FAILED 支付回调与失败消息 | 否 |
 | 2026-11-30 | P1 架构与运行韧性补齐 | hospital-project-scaffold + hospital-module-generator | Compose 公开 3306/18080；Redis 故障会中断号源扣减；没有限流、traceId、指标、备份；分层脚本漏检子目录 | 增加 Nginx/前端镜像和备份服务；只暴露 80/443；实现 Redis 降级、双路限流、traceId、Actuator；递归修复分层脚本 | 是（补递归分层校验约束） |
+| 2026-12-14 | FR-22 口径、密码重置与安全/性能验收 | hospital-module-generator + hospital-arch-doc-sync | 归档文案误导 FR-22；密码重置缺发送端口；JWT 缺 `jti/nonce` 与写请求防重放；敏感字段明文；NFR 缺 P95 数据；Testcontainers 被 Docker 29 API 兼容问题跳过 | 统一为就诊记录保存；增加短信 Mock 与两步重置页面；JWT 7200 秒 + `jti/nonce` + Redis/本地降级防重放；脱敏值 + SHA-256 索引及 V7 迁移；新增 k6 脚本并实测 80 RPS；使用 `-Dapi.version=1.44` 真实跑通 100 并发测试 | 否（记录 Docker 29 兼容参数，未修改通用分层约束） |
 
-> 上表 12 条均为编码落地阶段真实发生的修复，非模板示例。每条记录下方有对应代码文件与 SKILL.md 改动支撑。
+> 上表 13 条均为编码落地阶段真实发生的修复，非模板示例。每条记录下方有对应代码文件与 SKILL.md 改动支撑。
 
 ---
 
@@ -179,6 +180,22 @@
 
 ---
 
+### 记录 13｜2026-12-14　FR-22 口径、密码重置与安全/性能验收
+
+- **使用的 Skill**：hospital-module-generator + hospital-arch-doc-sync
+- **AI 初次产出**：FR-22 仍残留“归档”表述；密码重置只有 Redis 存储没有发送适配器；JWT 缺少 `jti/nonce` 和写请求防重放；手机号、身份证号仍直接存库；NFR-01/NFR-02 没有实测数据；Testcontainers 在本机被静默跳过。
+- **我的修正**：
+  1. 将医生端提示、接口说明、审计动作和架构文档统一为“就诊记录保存/就诊已完成”，保留未来冷热分离预留，不宣称已实现历史归档
+  2. 新增 `PasswordResetCodeSender` 端口与 `MockSmsPasswordResetCodeSender` 适配器，前端新增 `/forgot-password` 两步页面和登录页入口
+  3. JWT 改为 7200 秒并加入 `jti`/token `nonce`，认证后的写请求校验 `X-Request-Nonce`，Redis 去重并带本地降级
+  4. 手机号、身份证号改为脱敏存储 + SHA-256 不可逆索引，新增 V7 迁移；`/api/auth/me` 不暴露哈希，医生编辑留空手机号不覆盖原值
+  5. 并发测试覆盖 100 并发抢 1 个和 5 个号源；在 Docker 29 环境用 `-Dapi.version=1.44` 真实跑通全部 3 个 Testcontainers 用例
+  6. 新增 k6 脚本和业务成功率指标，实测 NFR-01 P95 `79.09ms`、NFR-02 号源余量 P95 `14.85ms`，均满足阈值
+- **为什么**：安全与一致性必须由真实迁移、接口校验和并发测试背书；FR-22 若沿用“归档”措辞会让评审核对功能范围时产生误解；性能指标不能只写在文档里，必须形成可复现的压测报告。
+- **对 Skill 的改进**：未修改 Skill；记录 Docker Engine 29 与 Testcontainers 1.21.3 的 API 版本兼容参数，供后续 CI/CD 显式配置。
+
+---
+
 ## 迭代闭环小结
 
 | 阶段         | 发现问题数 | 已回写 SKILL.md 约束数 |
@@ -194,6 +211,7 @@
 | P0 安全与一致性加固 | 1     | 0                |
 | P1 明确缺失功能补齐 | 1     | 0                |
 | P1 架构与运行韧性补齐 | 1     | 1                |
-| **合计**     | **12** | **10**           |
+| P0/P1 安全与性能验收 | 1     | 0                |
+| **合计**     | **13** | **10**           |
 
 > 每次发现问题均形成了"AI 产出 → 修正 → 回写 Skill"的完整闭环，SKILL.md 的约束条目可逐条与上表交叉核对。

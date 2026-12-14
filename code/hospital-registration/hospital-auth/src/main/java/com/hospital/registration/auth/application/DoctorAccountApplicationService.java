@@ -61,7 +61,9 @@ public class DoctorAccountApplicationService {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> BizException.of(404, "医生登录账号不存在"));
         user.setRealName(command.getRealName().trim());
-        user.setPhone(normalize(command.getPhone()));
+        if (command.getPhone() != null) {
+            user.setPhone(normalize(command.getPhone()));
+        }
         user.setStatus(command.getStatus());
         if (StringUtils.hasText(command.getPassword())) {
             user.setPassword(passwordEncoder.encode(command.getPassword()));

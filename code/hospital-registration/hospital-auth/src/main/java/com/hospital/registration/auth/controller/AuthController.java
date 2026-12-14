@@ -54,6 +54,8 @@ public class AuthController {
         // 敏感字段脱敏
         user.setPhone(BizUtils.maskPhone(user.getPhone()));
         user.setIdCard(BizUtils.maskIdCard(user.getIdCard()));
+        user.setPhoneHash(null);
+        user.setIdCardHash(null);
         user.setPassword(null);
         return Result.success(user);
     }

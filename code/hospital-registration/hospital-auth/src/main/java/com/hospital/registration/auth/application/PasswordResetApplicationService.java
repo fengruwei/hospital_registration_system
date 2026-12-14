@@ -3,6 +3,7 @@ package com.hospital.registration.auth.application;
 import com.hospital.registration.auth.application.dto.PasswordResetConfirmCommand;
 import com.hospital.registration.auth.domain.entity.User;
 import com.hospital.registration.auth.domain.repository.PasswordResetCodeRepository;
+import com.hospital.registration.auth.domain.repository.PasswordResetCodeSender;
 import com.hospital.registration.auth.domain.repository.UserRepository;
 import com.hospital.registration.common.exception.BizException;
 import lombok.RequiredArgsConstructor;
@@ -31,6 +32,7 @@ public class PasswordResetApplicationService {
 
     private final UserRepository userRepository;
     private final PasswordResetCodeRepository passwordResetCodeRepository;
+    private final PasswordResetCodeSender passwordResetCodeSender;
     private final BCryptPasswordEncoder passwordEncoder;
 
     /**
@@ -45,6 +47,8 @@ public class PasswordResetApplicationService {
             String code = String.format(Locale.ROOT, "%06d", RANDOM.nextInt(CODE_BOUND));
             try {
                 passwordResetCodeRepository.save(normalizedUsername, code, CODE_TTL);
+                passwordResetCodeSender.send(
+                        normalizedUsername, user.getPhone(), code, CODE_TTL);
             } catch (RuntimeException ex) {
                 log.error("密码重置验证码存储失败", ex);
                 throw BizException.of(503, "验证码服务暂不可用，请稍后重试");

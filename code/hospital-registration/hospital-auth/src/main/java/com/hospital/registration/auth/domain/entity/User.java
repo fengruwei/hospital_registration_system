@@ -24,8 +24,14 @@ public class User {
     /** 手机号（脱敏存储） */
     private String phone;
 
+    /** 手机号不可逆索引 */
+    private String phoneHash;
+
     /** 身份证号（脱敏存储） */
     private String idCard;
+
+    /** 身份证号不可逆索引 */
+    private String idCardHash;
 
     /** 用户类型（0患者/1医生/2管理员） */
     private Integer userType;

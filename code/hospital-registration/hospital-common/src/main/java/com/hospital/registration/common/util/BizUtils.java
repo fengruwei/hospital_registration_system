@@ -1,7 +1,11 @@
 package com.hospital.registration.common.util;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.HexFormat;
 import java.util.UUID;
 
 /**
@@ -49,5 +53,28 @@ public final class BizUtils {
             return idCard;
         }
         return idCard.substring(0, 3) + "***********" + idCard.substring(idCard.length() - 4);
+    }
+
+    /**
+     * 判断敏感值是否已是脱敏格式。
+     */
+    public static boolean isMasked(String value) {
+        return value != null && value.contains("*");
+    }
+
+    /**
+     * 计算不可逆 SHA-256 索引。
+     */
+    public static String sha256Hex(String value) {
+        if (value == null || value.isEmpty()) {
+            return null;
+        }
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            return HexFormat.of().formatHex(
+                    digest.digest(value.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 不可用", ex);
+        }
     }
 }

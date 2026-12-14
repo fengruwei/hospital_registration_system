@@ -11,13 +11,19 @@ const routes = [
     path: '/login',
     name: 'Login',
     component: () => import('../views/Login.vue'),
-    meta: { title: '登录' }
+    meta: { title: '登录', public: true, guestOnly: true }
   },
   {
     path: '/register',
     name: 'Register',
     component: () => import('../views/Register.vue'),
-    meta: { title: '注册' }
+    meta: { title: '注册', public: true, guestOnly: true }
+  },
+  {
+    path: '/forgot-password',
+    name: 'ForgotPassword',
+    component: () => import('../views/ForgotPassword.vue'),
+    meta: { title: '找回密码', public: true, guestOnly: true }
   },
   {
     path: '/',
@@ -131,13 +137,13 @@ router.beforeEach((to, from, next) => {
   const userStore = useUserStore()
   document.title = (to.meta.title ? to.meta.title + ' - ' : '') + '医院挂号管理系统'
 
-  // 未登录访问需登录页面
-  if (to.name !== 'Login' && to.name !== 'Register' && !userStore.isLogin) {
+  // 未登录访问受保护页面
+  if (!to.meta.public && !userStore.isLogin) {
     next('/login')
     return
   }
-  // 已登录访问登录/注册页，跳首页
-  if ((to.name === 'Login' || to.name === 'Register') && userStore.isLogin) {
+  // 已登录访问登录/注册/找回密码页，跳首页
+  if (to.meta.guestOnly && userStore.isLogin) {
     next('/')
     return
   }

@@ -6,8 +6,10 @@ import com.hospital.registration.auth.domain.repository.UserRepository;
 import com.hospital.registration.auth.infrastructure.mapper.UserMapper;
 import com.hospital.registration.auth.infrastructure.mapper.UserRoleMapper;
 import com.hospital.registration.common.exception.BizException;
+import com.hospital.registration.common.util.BizUtils;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Repository;
+import org.springframework.util.StringUtils;
 
 import java.util.List;
 import java.util.Optional;
@@ -35,6 +37,7 @@ public class UserRepositoryImpl implements UserRepository {
 
     @Override
     public void save(User user) {
+        protectSensitiveFields(user);
         if (user.getId() == null) {
             userMapper.insert(user);
         } else {
@@ -56,5 +59,25 @@ public class UserRepositoryImpl implements UserRepository {
     @Override
     public List<User> listAll() {
         return userMapper.selectList(null);
+    }
+
+    private void protectSensitiveFields(User user) {
+        String phone = user.getPhone();
+        if (!StringUtils.hasText(phone)) {
+            user.setPhone(null);
+            user.setPhoneHash(null);
+        } else if (!BizUtils.isMasked(phone)) {
+            user.setPhoneHash(BizUtils.sha256Hex(phone.trim()));
+            user.setPhone(BizUtils.maskPhone(phone.trim()));
+        }
+
+        String idCard = user.getIdCard();
+        if (!StringUtils.hasText(idCard)) {
+            user.setIdCard(null);
+            user.setIdCardHash(null);
+        } else if (!BizUtils.isMasked(idCard)) {
+            user.setIdCardHash(BizUtils.sha256Hex(idCard.trim().toUpperCase()));
+            user.setIdCard(BizUtils.maskIdCard(idCard.trim().toUpperCase()));
+        }
     }
 }

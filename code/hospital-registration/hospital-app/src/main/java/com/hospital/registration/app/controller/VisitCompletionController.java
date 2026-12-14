@@ -14,9 +14,9 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 就诊记录归档接口。
+ * 就诊记录保存接口。
  */
-@Tag(name = "就诊记录", description = "就诊记录归档")
+@Tag(name = "就诊记录", description = "就诊记录保存")
 @RestController
 @RequestMapping("/api/visit")
 @RequiredArgsConstructor
@@ -31,7 +31,7 @@ public class VisitCompletionController {
      * @return 操作结果
      */
     @Operation(summary = "就诊登记并完成（医生）")
-    @AuditLog(module = "接诊", action = "就诊记录归档")
+    @AuditLog(module = "接诊", action = "就诊记录保存")
     @PostMapping("/complete")
     public Result<Void> complete(@Valid @RequestBody CompleteVisitCommand command) {
         visitCompletionApplicationService.complete(command);

@@ -6,8 +6,10 @@ info:
     除登录、注册、Swagger 和错误页外，全部接口要求 Bearer JWT。
     管理接口要求 ADMIN；挂号创建、支付和取消要求 PATIENT；报到和完成就诊要求 DOCTOR。
     支付、取消和按订单号查询还会校验当前用户是否为订单归属人。
+    JWT 有效期 2 小时并包含 jti/nonce；认证后的 POST/PUT/PATCH/DELETE 请求须携带
+    16-64 位唯一的 X-Request-Nonce 请求头，服务端 5 分钟内拒绝重复 nonce。
 servers:
-  - url: http://localhost:18080
+  - url: http://localhost
 security:
   - bearerAuth: []
 paths:

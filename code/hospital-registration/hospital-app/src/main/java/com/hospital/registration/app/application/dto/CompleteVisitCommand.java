@@ -6,7 +6,7 @@ import jakarta.validation.constraints.Size;
 import lombok.Data;
 
 /**
- * 完成就诊并归档记录命令。
+ * 完成就诊并保存记录命令。
  */
 @Data
 public class CompleteVisitCommand {

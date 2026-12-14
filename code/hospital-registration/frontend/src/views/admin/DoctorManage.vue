@@ -102,7 +102,11 @@
           </el-col>
           <el-col :span="12">
             <el-form-item label="手机号" prop="phone">
-              <el-input v-model="form.phone" maxlength="11" placeholder="11 位手机号" />
+              <el-input
+                v-model="form.phone"
+                maxlength="11"
+                :placeholder="editingId ? '留空则不修改' : '11 位手机号'"
+              />
             </el-form-item>
           </el-col>
         </el-row>
@@ -260,7 +264,7 @@ function openEdit(row) {
   form.username = row.username
   form.password = ''
   form.realName = row.realName
-  form.phone = row.phone || ''
+  form.phone = ''
   form.deptId = row.deptId
   form.title = row.title || ''
   form.specialty = row.specialty || ''
@@ -290,7 +294,7 @@ async function submitForm() {
       await updateDoctor(editingId.value, {
         password: form.password || null,
         realName: form.realName,
-        phone: form.phone,
+        phone: form.phone || null,
         deptId: form.deptId,
         title: form.title,
         specialty: form.specialty,
@@ -303,7 +307,7 @@ async function submitForm() {
         username: form.username,
         password: form.password,
         realName: form.realName,
-        phone: form.phone,
+        phone: form.phone || null,
         deptId: form.deptId,
         title: form.title,
         specialty: form.specialty,

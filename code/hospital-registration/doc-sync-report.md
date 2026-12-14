@@ -1,5 +1,51 @@
 # 文档同步报告
 
+日期：2026-12-14
+
+## FR-22 口径、密码重置 Mock、JWT 防重放与 NFR 压测补齐
+
+### 本次代码与配置变更
+
+- FR-22 统一为“就诊记录保存”：医生端反馈、接口说明和审计日志动作改为“保存/就诊已完成”，保留未来冷热分离预留，不实现历史归档
+- 密码重置：新增 `PasswordResetCodeSender` 领域端口和 `MockSmsPasswordResetCodeSender` 适配器；前端新增 `/forgot-password` 两步重置页面及登录页“忘记密码”入口
+- 并发一致性：100 个并发请求抢 1 个号源、100 个并发请求抢 5 个号源，断言仅成功 1/5 个、挂号数=占用号源数=总号源数、剩余可用号源为 0
+- NFR-01/NFR-02：新增 k6 预约提交与号源查询脚本，补充业务成功率指标和实测报告
+- JWT：有效期改为 `7200` 秒（`JWT_EXPIRE_SECONDS`），Token 增加 `jti` 与 token `nonce`；认证后的写请求校验唯一 `X-Request-Nonce`，Redis 5 分钟去重并在 Redis 故障时降级到本地缓存
+- 敏感字段：手机号/身份证号只保存脱敏值，并另存 SHA-256 不可逆索引（Flyway V7）；`/api/auth/me` 不返回哈希索引，医生编辑资料留空手机号时不覆盖原值
+
+### 结构与数据扫描
+
+- `scan-structure.py`：识别 19 个 Controller，模块目录结构未变化
+- `scan-tables.py`：源码迁移脚本去重后仍为 17 张业务表；`V7__mask_and_hash_sensitive_fields.sql` 仅新增 `phone_hash`、`id_card_hash` 及索引，不新增表
+
+### 已同步文档
+
+- `03-核心架构图.md`、`05-架构设计说明书-第1-2章.md`、`06-架构设计说明书-第3-4章.md`、`08-架构设计说明书-第6章.md`：FR-22 口径统一为就诊记录保存
+- `04-数据模型与ER图.md`：补充 `phone_hash`、`id_card_hash` 字段及不可逆索引说明
+- `06-架构设计说明书-第3-4章.md`、`08-架构设计说明书-第6章.md`：同步敏感字段脱敏存储、JWT `jti/nonce` 与 `X-Request-Nonce` 防重放
+- `docs/api/openapi.yaml`：同步 JWT 2 小时、写请求 nonce 约束和服务地址 `http://localhost`
+- `perf/PERFORMANCE_REPORT.md`：新增 NFR-01/NFR-02 实测 P95、P99、QPS、错误率和环境说明
+
+### 校验结果
+
+- `mvn -o verify`：93 个测试用例中 90 个执行成功、0 失败、3 个 Testcontainers 用例因宿主机 Windows Docker 管道/API 版本兼容问题跳过；打包成功
+- Testcontainers 真实执行（Maven 容器 + Docker socket + `-Dapi.version=1.44`）：3 个用例全部执行成功、0 跳过、0 失败；包含 100 并发抢 1 个号源、100 并发抢 5 个号源、匿名 401/越权 403
+- `npm run build`：通过
+- `check-layering.py`：检查 161 个 main Java 文件并通过
+- `git diff --check`：通过
+- Docker Compose 重建并通过：仅 Nginx 发布 80/443，V7 已迁移至 `hospital_prod` v7，5 个服务最终健康，容器内 HTTP/HTTPS health 返回 200，`/forgot-password` SPA 路由返回 200，`X-Trace-Id` 透传正常
+- 真实接口冒烟：JWT 有效期 7200 秒且含 `jti/nonce`；写请求缺少 nonce 返回 400，首次 nonce 正常进入业务，重复 nonce 返回 409；临时用户注册后手机号/身份证脱敏且 SHA-256 索引匹配，Mock 短信日志含脱敏手机号和 6 位验证码，重置后旧密码 401、新密码登录成功，临时数据已清理
+- k6 实测：NFR-01 预约提交 80 iter/s × 20s，业务成功率 100%，HTTP 失败率 0%，P95 `79.09ms`；NFR-02 号源查询排班列表 P95 `12.19ms`、号源余量 P95 `14.85ms`，业务成功率 100%，HTTP 失败率 0%
+
+### 剩余风险
+
+- Mock 短信适配器会在后端日志输出验证码，仅适用于课程演示；生产环境需替换为真实短信服务并禁止记录明文验证码
+- SHA-256 是不可逆摘要，但手机号/身份证号属于低熵字段；生产环境建议改为带服务端密钥的 HMAC 盲索引或字段加密方案
+- Testcontainers 1.21.3 默认使用旧 Docker API，Docker Engine 29 下需传 `-Dapi.version=1.44`；后续 CI/CD 应显式配置或升级 Testcontainers
+- NFR 数据来自本地单实例 80 RPS/接口基线压测，不代表生产容量
+
+---
+
 日期：2026-11-30
 
 ## P1 架构与运行韧性补齐

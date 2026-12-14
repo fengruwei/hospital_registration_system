@@ -40,4 +40,19 @@ class BizUtilsTest {
     void maskIdCard() {
         assertEquals("110***********1234", BizUtils.maskIdCard("110101199001011234"));
     }
+
+    @Test
+    @DisplayName("SHA-256 不可逆索引")
+    void sha256Hex() {
+        assertEquals(
+                "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+                BizUtils.sha256Hex("abc"));
+    }
+
+    @Test
+    @DisplayName("识别脱敏值")
+    void isMasked() {
+        assertEquals(true, BizUtils.isMasked("138****0001"));
+        assertEquals(false, BizUtils.isMasked("13800000001"));
+    }
 }

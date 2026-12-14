@@ -30,6 +30,7 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -47,7 +48,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class RegistrationConcurrencyIntegrationTest {
 
     private static final int REQUEST_COUNT = 100;
-    private static final int TOTAL_SOURCES = 5;
     private static final long PATIENT_USER_ID = 4L;
 
     @Container
@@ -100,12 +100,23 @@ class RegistrationConcurrencyIntegrationTest {
         jdbcTemplate.update("DELETE FROM t_registration WHERE schedule_id = ?", scheduleId);
         jdbcTemplate.update("DELETE FROM t_source WHERE schedule_id = ?", scheduleId);
         jdbcTemplate.update("DELETE FROM t_schedule WHERE id = ?", scheduleId);
+        scheduleId = null;
+    }
+
+    @Test
+    @DisplayName("100 个并发请求抢 1 个号源时仅成功 1 个")
+    void create_withOneHundredConcurrentRequests_singleSource() throws Exception {
+        runConcurrentRegistration(1);
     }
 
     @Test
     @DisplayName("100 个并发请求抢 5 个号源时仅成功 5 个")
-    void create_withOneHundredConcurrentRequests_onlyAvailableSourcesSucceed() throws Exception {
-        scheduleId = createSchedule(TOTAL_SOURCES);
+    void create_withOneHundredConcurrentRequests_multipleSources() throws Exception {
+        runConcurrentRegistration(5);
+    }
+
+    private void runConcurrentRegistration(int totalSources) throws Exception {
+        scheduleId = createSchedule(totalSources);
         String token = jwtUtil.generate(
                 PATIENT_USER_ID, "patient_zhang", List.of("PATIENT"));
 
@@ -130,7 +141,7 @@ class RegistrationConcurrencyIntegrationTest {
                     successCount++;
                 }
             }
-            assertEquals(TOTAL_SOURCES, successCount);
+            assertEquals(totalSources, successCount);
         } finally {
             executor.shutdownNow();
         }
@@ -145,8 +156,8 @@ class RegistrationConcurrencyIntegrationTest {
                 "SELECT COUNT(*) FROM t_source WHERE schedule_id = ? AND status = ?",
                 Integer.class, scheduleId, SourceStatus.AVAILABLE.getCode());
 
-        assertEquals(TOTAL_SOURCES, registrationCount);
-        assertEquals(TOTAL_SOURCES, distinctSourceCount);
+        assertEquals(totalSources, registrationCount);
+        assertEquals(totalSources, distinctSourceCount);
         assertEquals(0, availableCount);
     }
 
@@ -190,6 +201,7 @@ class RegistrationConcurrencyIntegrationTest {
         HttpHeaders headers = new HttpHeaders();
         headers.setBearerAuth(token);
         headers.setContentType(MediaType.APPLICATION_JSON);
+        headers.set("X-Request-Nonce", UUID.randomUUID().toString());
         HttpEntity<Map<String, Long>> request = new HttpEntity<>(
                 Map.of("scheduleId", targetScheduleId), headers);
         ResponseEntity<Result> response = restTemplate.postForEntity(

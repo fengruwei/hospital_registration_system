@@ -25,7 +25,7 @@ spring:
 # JWT 配置（密钥由环境变量注入，禁止硬编码）
 jwt:
   secret: ${JWT_SECRET:default-jwt-secret-key-for-hospital-registration-123456}
-  expire-seconds: 86400
+  expire-seconds: ${JWT_EXPIRE_SECONDS:7200}
 
 # Actuator 指标
 management:
