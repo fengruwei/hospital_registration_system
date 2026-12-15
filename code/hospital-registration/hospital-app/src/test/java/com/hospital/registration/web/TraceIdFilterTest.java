@@ -24,13 +24,19 @@ class TraceIdFilterTest {
         request.addHeader(TraceIdFilter.HEADER, "trace-123");
         MockHttpServletResponse response = new MockHttpServletResponse();
         AtomicReference<String> observed = new AtomicReference<>();
+        AtomicReference<String> observedSpan = new AtomicReference<>();
 
         filter.doFilter(request, response,
-                (servletRequest, servletResponse) ->
-                        observed.set(MDC.get(TraceIdFilter.MDC_KEY)));
+                (servletRequest, servletResponse) -> {
+                    observed.set(MDC.get(TraceIdFilter.MDC_KEY));
+                    observedSpan.set(MDC.get(TraceIdFilter.SPAN_MDC_KEY));
+                });
 
         assertEquals("trace-123", response.getHeader(TraceIdFilter.HEADER));
         assertEquals("trace-123", observed.get());
+        assertEquals(response.getHeader(TraceIdFilter.SPAN_HEADER), observedSpan.get());
+        assertEquals(16, observedSpan.get().length());
         assertNull(MDC.get(TraceIdFilter.MDC_KEY));
+        assertNull(MDC.get(TraceIdFilter.SPAN_MDC_KEY));
     }
 }

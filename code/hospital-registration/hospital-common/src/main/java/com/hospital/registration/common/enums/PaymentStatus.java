@@ -12,7 +12,9 @@ public enum PaymentStatus {
 
     PENDING(0, "待支付"),
     SUCCESS(1, "成功"),
-    FAILED(2, "失败");
+    FAILED(2, "失败"),
+    CLOSED(3, "已关闭"),
+    REFUNDED(4, "已退款");
 
     private final int code;
     private final String desc;

@@ -1,8 +1,17 @@
 import request from './request'
 
+function createIdempotencyKey() {
+  if (globalThis.crypto?.randomUUID) {
+    return globalThis.crypto.randomUUID()
+  }
+  return `${Date.now()}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`
+}
+
 // 创建挂号
-export function createRegistration(data) {
-  return request.post('/registration/create', data)
+export function createRegistration(data, idempotencyKey = createIdempotencyKey()) {
+  return request.post('/registration/create', data, {
+    headers: { 'Idempotency-Key': idempotencyKey }
+  })
 }
 
 // 模拟支付

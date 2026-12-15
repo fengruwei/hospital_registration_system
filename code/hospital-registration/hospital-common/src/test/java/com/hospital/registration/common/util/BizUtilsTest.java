@@ -18,6 +18,7 @@ class BizUtilsTest {
         String a = BizUtils.genOrderNo();
         String b = BizUtils.genOrderNo();
         assertNotNull(a);
+        assertEquals(32, a.length());
         assertNotEquals(a, b);
     }
 

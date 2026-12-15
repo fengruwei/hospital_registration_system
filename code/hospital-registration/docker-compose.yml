@@ -6,7 +6,7 @@ services:
     container_name: hospital-mysql
     restart: unless-stopped
     environment:
-      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD:-root}
+      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required}
       MYSQL_DATABASE: hospital_prod
       TZ: Asia/Shanghai
     command:
@@ -18,7 +18,7 @@ services:
     volumes:
       - mysql-data:/var/lib/mysql
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-p${DB_PASSWORD:-root}"]
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -p$$MYSQL_ROOT_PASSWORD"]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -48,9 +48,9 @@ services:
       SPRING_PROFILES_ACTIVE: prod
       DB_HOST: mysql
       DB_USERNAME: root
-      DB_PASSWORD: ${DB_PASSWORD:-root}
+      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required}
       REDIS_HOST: redis
-      JWT_SECRET: ${JWT_SECRET:-default-jwt-secret-key-for-hospital-registration-123456}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
       JWT_EXPIRE_SECONDS: ${JWT_EXPIRE_SECONDS:-7200}
       TZ: Asia/Shanghai
     expose:
@@ -88,14 +88,64 @@ services:
         condition: service_healthy
     environment:
       DB_USERNAME: root
-      DB_PASSWORD: ${DB_PASSWORD:-root}
+      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required}
       BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-7}
+      BACKUP_INTERVAL_SECONDS: ${BACKUP_INTERVAL_SECONDS:-21600}
       TZ: Asia/Shanghai
     volumes:
-      - ./scripts/backup-mysql.sh:/usr/local/bin/backup-mysql.sh:ro
+      - ./scripts:/scripts:ro
       - mysql-backups:/backups
-    command: ["sh", "/usr/local/bin/backup-mysql.sh"]
+    command: ["sh", "/scripts/backup-mysql.sh"]
+
+  offsite-backup:
+    image: rclone/rclone:1.68.1
+    container_name: hospital-offsite-backup
+    profiles: ["offsite"]
+    depends_on:
+      db-backup:
+        condition: service_started
+    environment:
+      OFFSITE_BUCKET: ${OFFSITE_BUCKET:-}
+      BACKUP_INTERVAL_SECONDS: ${BACKUP_INTERVAL_SECONDS:-21600}
+      RCLONE_CONFIG_S3_TYPE: ${OFFSITE_STORAGE_TYPE:-s3}
+      RCLONE_CONFIG_S3_PROVIDER: ${OFFSITE_STORAGE_PROVIDER:-Other}
+      RCLONE_CONFIG_S3_ENDPOINT: ${OFFSITE_ENDPOINT:-}
+      RCLONE_CONFIG_S3_ACCESS_KEY_ID: ${OFFSITE_ACCESS_KEY_ID:-}
+      RCLONE_CONFIG_S3_SECRET_ACCESS_KEY: ${OFFSITE_SECRET_ACCESS_KEY:-}
+    volumes:
+      - ./scripts/offsite-backup.sh:/scripts/offsite-backup.sh:ro
+      - mysql-backups:/backups:ro
+    entrypoint: ["sh", "/scripts/offsite-backup.sh"]
+
+  prometheus:
+    image: prom/prometheus:v2.53.1
+    container_name: hospital-prometheus
+    profiles: ["monitoring"]
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=7d
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus-data:/prometheus
+    expose:
+      - "9090"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+  alertmanager:
+    image: prom/alertmanager:v0.27.0
+    container_name: hospital-alertmanager
+    profiles: ["monitoring"]
+    volumes:
+      - ./monitoring/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager-data:/alertmanager
+    expose:
+      - "9093"
 
 volumes:
   mysql-data:
   mysql-backups:
+  prometheus-data:
+  alertmanager-data:

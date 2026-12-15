@@ -1,11 +1,15 @@
 import http from 'k6/http'
 import { check } from 'k6'
 import { Counter, Rate } from 'k6/metrics'
-import { BASE_URL, createRequestNonce, login } from './common.js'
+import exec from 'k6/execution'
+import { BASE_URL, createIdempotencyKey, createRequestNonce, login } from './common.js'
 
 const SCHEDULE_ID = Number(__ENV.SCHEDULE_ID || 0)
+const SCHEDULE_START_ID = Number(__ENV.SCHEDULE_START_ID || 0)
+const SCHEDULE_COUNT = Number(__ENV.SCHEDULE_COUNT || 0)
 const RATE = Number(__ENV.RATE || 80)
 const DURATION = __ENV.DURATION || '20s'
+const AUTO_CANCEL = (__ENV.AUTO_CANCEL || 'true') === 'true'
 const appointmentSuccess = new Rate('appointment_success_rate')
 const appointmentBusinessFailures = new Counter('appointment_business_failures')
 
@@ -29,8 +33,8 @@ export const options = {
 }
 
 export function setup() {
-  if (!SCHEDULE_ID) {
-    throw new Error('SCHEDULE_ID environment variable is required')
+  if (!SCHEDULE_ID && (!SCHEDULE_START_ID || !SCHEDULE_COUNT)) {
+    throw new Error('SCHEDULE_ID or SCHEDULE_START_ID+SCHEDULE_COUNT is required')
   }
   const token = login(
     __ENV.PATIENT_USERNAME || 'patient_zhang',
@@ -40,14 +44,18 @@ export function setup() {
 }
 
 export default function (data) {
+  const scheduleId = SCHEDULE_COUNT > 1
+    ? SCHEDULE_START_ID + (exec.scenario.iterationInTest % SCHEDULE_COUNT)
+    : SCHEDULE_ID
   const response = http.post(
     `${BASE_URL}/api/registration/create`,
-    JSON.stringify({ scheduleId: SCHEDULE_ID }),
+    JSON.stringify({ scheduleId }),
     {
       headers: {
         Authorization: `Bearer ${data.token}`,
         'Content-Type': 'application/json',
-        'X-Request-Nonce': createRequestNonce()
+        'X-Request-Nonce': createRequestNonce(),
+        'Idempotency-Key': createIdempotencyKey()
       },
       tags: { endpoint: 'appointment_submit' }
     }
@@ -60,4 +68,21 @@ export default function (data) {
   check(response, {
     'appointment submitted': () => succeeded
   })
+
+  if (succeeded && AUTO_CANCEL) {
+    const registrationId = response.json('data.id')
+    if (registrationId) {
+      http.post(
+        `${BASE_URL}/api/registration/cancel/${registrationId}`,
+        null,
+        {
+          headers: {
+            Authorization: `Bearer ${data.token}`,
+            'X-Request-Nonce': createRequestNonce()
+          },
+          tags: { endpoint: 'appointment_cleanup_cancel' }
+        }
+      )
+    }
+  }
 }

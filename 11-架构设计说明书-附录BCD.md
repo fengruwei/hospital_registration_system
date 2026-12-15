@@ -49,13 +49,14 @@
 | 状态机实现 | `backend/hospital-registration/domain/RegStatus.java` | 挂号单 7 状态枚举 + 状态迁移校验（对应 6.4） |
 | 号源并发扣减 | `hospital-registration/.../SourceLockService.java` + `SourceLockRepositoryImpl.java` | Redis 原子 DECR + 具体号源行锁（对应 6.7） |
 | 号源查询 | `hospital-schedule/.../ScheduleApplicationService.java` | 实时余量与可用号源详情（对应 FR-12） |
-| 支付幂等与回调 | `hospital-registration/.../RegistrationApplicationService.java` | out_trade_no 幂等、SUCCESS/FAILED 回调（对应 ADR-009、FR-25） |
-| 消息生产者 | `hospital-common/.../common/event/` | 支付成功、支付失败、停诊事件（对应 6.5） |
-| 消息消费者 | `hospital-message/.../MessageNotificationListener.java` | 事件订阅 → 写站内信（对应 6.5） |
-| 定时任务 | `backend/hospital-app/config/ScheduledTaskConfig.java` | @Scheduled 关单/爽约/提醒（对应 6.1、图 6-3） |
-| 行级数据权限 | `backend/hospital-auth/infrastructure/DataPermissionInterceptor.java` | MyBatis-Plus 数据权限插件（对应 ADR-005） |
-| 全局异常处理 | `backend/hospital-app/GlobalExceptionHandler.java` | 统一 Result<T> + BizException 转译（对应 5.7） |
-| 认证拦截 | `hospital-auth/.../JwtAuthenticationFilter.java` + `SecurityConfig.java` | JWT 校验 + 逐接口角色鉴权（对应 6.10） |
+| 预约幂等与支付状态 | `hospital-registration/.../RegistrationApplicationService.java` | Idempotency-Key、同排班防重、支付占用/关闭/退款、超时释放号源 |
+| 消息生产者 | `hospital-common/.../common/event/` | 支付成功、支付失败、退款、超时、停诊事件（对应 6.5） |
+| 消息消费者 | `hospital-message/.../MessageNotificationListener.java` + `MessageEventHandler.java` | 事务提交后异步处理事件，写站内信（对应 6.5） |
+| 消息补偿 | `hospital-message/.../MessageCompensationApplicationService.java` | 失败事件落表并由定时任务最多重试 3 次 |
+| 定时任务 | `hospital-message/.../ScheduledTasks.java` | @Scheduled 关单/爽约/提醒/消息补偿（对应 6.1、图 6-3） |
+| 行级数据权限 | `hospital-auth/.../RowLevelPermissionHandler.java` | MyBatis-Plus 数据权限插件（对应 ADR-005） |
+| 全局异常处理 | `hospital-common/.../GlobalExceptionHandler.java` | 统一 Result<T> + BizException 转译（对应 5.7） |
+| 认证拦截 | `hospital-auth/.../JwtAuthenticationFilter.java` + `SecurityConfig.java` | JWT 校验 + 角色与 RBAC 权限码双重鉴权（对应 6.10） |
 | RBAC 配置 | `hospital-auth/.../RbacApplicationService.java` | 角色/权限查询与分配（对应 FR-03） |
 | 密码重置 | `hospital-auth/.../PasswordResetApplicationService.java` | Redis 一次性验证码重置密码（对应 FR-04） |
 | 个人信息维护 | `hospital-app/.../ProfileApplicationService.java` | 用户账号与医生档案同事务更新 |
@@ -63,7 +64,7 @@
 | 操作审计 | `hospital-app/.../audit/OperationLogAspect.java` | AOP 记录脱敏操作日志（对应 FR-06） |
 | 排班修改 | `hospital-app/.../AdminScheduleUpdateApplicationService.java` | 有有效挂号时限制为调价与扩容 |
 | 分层校验脚本 | `02-开发Skill/module-generator/scripts/check-layering.py` | 守护分层依赖方向（对应 5.6 CI） |
-| 建表脚本 | `hospital-app/src/main/resources/db/migration/V1__init_schema.sql` 至 `V4__profile_config_audit.sql` | 17 张表（对应 4.2 数据字典） |
+| 建表脚本 | `hospital-app/src/main/resources/db/migration/V1__init_schema.sql` 至 `V10__message_delivery_compensation.sql` | 18 张表（对应 4.2 数据字典） |
 
 > 走查路径建议：① 打开 `RegistrationApplicationService.java` 讲号源防超约（对应图 6-2）；② 打开 `RegStatus.java` 讲 7 状态机（对应图 6-1）；③ 打开 `DataPermissionInterceptor.java` 讲行级隔离（对应 ADR-005）。
 

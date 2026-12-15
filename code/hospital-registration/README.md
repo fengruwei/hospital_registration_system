@@ -17,17 +17,20 @@
 ```bash
 # 1. 复制环境变量
 cp .env.example .env
-# 2. 编辑 .env，修改 DB_PASSWORD 和 JWT_SECRET
+# 2. 编辑 .env，设置强随机 DB_PASSWORD 和不少于 32 字节的 JWT_SECRET
 # 3. 一键启动
 docker compose up -d --build
 # 4. 查看日志
 docker compose logs -f backend
+# 5. 冒烟验收
+sh scripts/smoke-test.sh
 ```
 
 启动后访问：
 - 前端页面：http://localhost/
 - 接口文档（Swagger）：http://localhost/swagger-ui.html
 - 健康检查：http://localhost/actuator/health
+- HTTPS：https://localhost/（默认自签证书）
 
 Compose 仅对外暴露 Nginx 的 80/443；MySQL、Redis 和后端仅在 Docker 内部网络访问。
 
@@ -69,19 +72,31 @@ hospital-registration/
 
 ## 五、核心设计
 
-- **号源防超约**：Redis 原子 DECR（第一道防线）+ 数据库 `(schedule_id, source_no)` 唯一约束（兜底）
-- **支付幂等**：`out_trade_no` 唯一约束，重复回调直接返回成功
+- **号源防超约**：Redis 原子 DECR + MySQL `FOR UPDATE SKIP LOCKED` 锁定具体号源 + 状态 `AVAILABLE→LOCKED→OCCUPIED`
+- **预约幂等与防重**：`Idempotency-Key` + 数据库幂等唯一键 + 活动预约唯一键，防止并发重复挂号
+- **支付/退款闭环**：`out_trade_no` 幂等；超时关单关闭支付单并释放号源；取消已支付挂号模拟退款
 - **7 状态状态机**：待支付→待就诊→已报到→已完成/爽约，异常支路取消/停诊取消
-- **行级数据隔离**：MyBatis-Plus DataPermissionInterceptor 自动追加过滤条件
+- **RBAC + 行级隔离**：接口角色与权限码双重校验；MyBatis-Plus 数据权限插件追加行级条件
+- **异步通知补偿**：事务提交后异步写入站内信，连续失败进入补偿表最多重试 3 次
 
-## 六、接口文档
+## 六、运维与验收
+
+- 部署与冒烟：`scripts/deploy.sh`、`scripts/smoke-test.sh`
+- 备份恢复：`docs/operations/RESTORE_RUNBOOK.md`
+- 监控告警：`monitoring/` + `docs/operations/MONITORING_RUNBOOK.md`
+- 压测：`perf/k6/` + `perf/PERFORMANCE_REPORT.md`
+- CI/CD：`.github/workflows/ci.yml`、`.github/workflows/perf.yml`
+- E2E：`frontend/e2e/core-flows.spec.js`
+
+## 七、接口文档
 
 SpringDoc 自动生成，覆盖 ≥80% 接口。启动后访问 `/swagger-ui.html`。
 
-## 七、测试
+## 八、测试
 
 ```bash
 mvn test
+npm --prefix frontend run test:e2e
 ```
 
-核心业务单测 ≥10 用例，覆盖：号源并发防超约、状态机迁移、支付幂等、行级隔离。
+测试覆盖号源并发、预约幂等/防重、支付/退款状态闭环、状态机迁移、RBAC 权限码、Redis 降级、缓存与消息补偿。

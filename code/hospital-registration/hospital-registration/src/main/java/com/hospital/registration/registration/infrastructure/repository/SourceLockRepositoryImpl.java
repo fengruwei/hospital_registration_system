@@ -4,6 +4,7 @@ import com.hospital.registration.common.enums.SourceStatus;
 import com.hospital.registration.common.exception.BizException;
 import com.hospital.registration.registration.domain.repository.SourceLockRepository;
 import com.hospital.registration.schedule.infrastructure.mapper.SourceMapper;
+import io.micrometer.core.instrument.MeterRegistry;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -13,6 +14,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 
 import java.time.Duration;
 import java.util.Optional;
+import java.util.concurrent.ThreadLocalRandom;
 
 /**
  * 基于 Redis 与 MySQL 行锁的号源锁定实现。
@@ -23,11 +25,13 @@ import java.util.Optional;
 public class SourceLockRepositoryImpl implements SourceLockRepository {
 
     private static final String KEY_PREFIX = "schedule:source:";
-    private static final Duration CACHE_TTL = Duration.ofDays(7);
+    private static final String SOURCE_LIST_CACHE_PREFIX = "source:list:";
+    private static final long CACHE_TTL_SECONDS = Duration.ofDays(7).toSeconds();
     private static final long REDIS_COOLDOWN_MILLIS = 30_000L;
 
     private final StringRedisTemplate redisTemplate;
     private final SourceMapper sourceMapper;
+    private final MeterRegistry meterRegistry;
 
     private volatile long redisUnavailableUntil;
     private volatile long lastWarningAt;
@@ -62,6 +66,7 @@ public class SourceLockRepositoryImpl implements SourceLockRepository {
             if (cacheUsed) {
                 registerRollbackCompensation(cacheKey);
             }
+            evictSourceListCache(scheduleId);
             return Optional.of(sourceId);
         } catch (RuntimeException ex) {
             if (cacheUsed) {
@@ -73,16 +78,43 @@ public class SourceLockRepositoryImpl implements SourceLockRepository {
 
     @Override
     public void release(Long scheduleId, Long sourceId) {
-        int affected = sourceMapper.releaseLockedById(
+        int affected = sourceMapper.releaseById(
                 sourceId,
                 SourceStatus.AVAILABLE.getCode(),
-                SourceStatus.LOCKED.getCode());
+                SourceStatus.LOCKED.getCode(),
+                SourceStatus.OCCUPIED.getCode());
         if (affected != 1) {
             throw BizException.of(409, "号源状态已变更，无法释放");
         }
         if (isRedisAvailable()) {
             registerCommitCacheIncrement(scheduleId);
         }
+        evictSourceListCache(scheduleId);
+    }
+
+    @Override
+    public void occupy(Long scheduleId, Long sourceId) {
+        int affected = sourceMapper.occupyLockedById(
+                sourceId,
+                SourceStatus.LOCKED.getCode(),
+                SourceStatus.OCCUPIED.getCode());
+        if (affected != 1) {
+            throw BizException.of(409, "号源状态已变更，无法确认占用");
+        }
+    }
+
+    @Override
+    public void invalidate(Long scheduleId, Long sourceId) {
+        int affected = sourceMapper.invalidateById(
+                sourceId,
+                SourceStatus.INVALID.getCode(),
+                SourceStatus.AVAILABLE.getCode(),
+                SourceStatus.LOCKED.getCode(),
+                SourceStatus.OCCUPIED.getCode());
+        if (affected != 1) {
+            throw BizException.of(409, "号源状态已变更，无法失效");
+        }
+        evictSourceListCache(scheduleId);
     }
 
     @Override
@@ -94,7 +126,7 @@ public class SourceLockRepositoryImpl implements SourceLockRepository {
             redisTemplate.opsForValue().set(
                     KEY_PREFIX + scheduleId,
                     String.valueOf(totalNum),
-                    CACHE_TTL);
+                    jitteredSourceTtl());
         } catch (RuntimeException ex) {
             markRedisUnavailable(ex);
         }
@@ -109,6 +141,9 @@ public class SourceLockRepositoryImpl implements SourceLockRepository {
             Long remain = redisTemplate.opsForValue().decrement(cacheKey);
             if (remain == null || remain < 0) {
                 redisTemplate.opsForValue().increment(cacheKey);
+                if (remain != null && remain < 0) {
+                    meterRegistry.counter("hospital.source.cache.negative").increment();
+                }
                 return CacheDecision.EXHAUSTED;
             }
             return CacheDecision.ACQUIRED;
@@ -124,7 +159,8 @@ public class SourceLockRepositoryImpl implements SourceLockRepository {
         }
         int available = sourceMapper.countAvailable(
                 scheduleId, SourceStatus.AVAILABLE.getCode());
-        redisTemplate.opsForValue().setIfAbsent(cacheKey, String.valueOf(available), CACHE_TTL);
+        redisTemplate.opsForValue().setIfAbsent(
+                cacheKey, String.valueOf(available), jitteredSourceTtl());
     }
 
     private void registerRollbackCompensation(String cacheKey) {
@@ -168,6 +204,24 @@ public class SourceLockRepositoryImpl implements SourceLockRepository {
 
     private boolean isRedisAvailable() {
         return System.currentTimeMillis() >= redisUnavailableUntil;
+    }
+
+    private Duration jitteredSourceTtl() {
+        long jitter = CACHE_TTL_SECONDS / 5;
+        long ttl = CACHE_TTL_SECONDS
+                + ThreadLocalRandom.current().nextLong(-jitter, jitter + 1);
+        return Duration.ofSeconds(Math.max(1L, ttl));
+    }
+
+    private void evictSourceListCache(Long scheduleId) {
+        if (!isRedisAvailable()) {
+            return;
+        }
+        try {
+            redisTemplate.delete(SOURCE_LIST_CACHE_PREFIX + scheduleId);
+        } catch (RuntimeException ex) {
+            markRedisUnavailable(ex);
+        }
     }
 
     private void markRedisUnavailable(RuntimeException ex) {

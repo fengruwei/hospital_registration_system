@@ -7,9 +7,10 @@ import com.hospital.registration.common.enums.PaymentCallbackResult;
 import com.hospital.registration.common.enums.RegStatus;
 import com.hospital.registration.common.enums.CancelReason;
 import com.hospital.registration.common.enums.ScheduleStatus;
-import com.hospital.registration.common.enums.SourceStatus;
 import com.hospital.registration.common.event.PaymentSucceededEvent;
 import com.hospital.registration.common.event.PaymentFailedEvent;
+import com.hospital.registration.common.event.PaymentRefundedEvent;
+import com.hospital.registration.common.event.RegistrationTimedOutEvent;
 import com.hospital.registration.common.exception.BizException;
 import com.hospital.registration.common.util.BizUtils;
 import com.hospital.registration.registration.application.dto.CreateRegistrationCommand;
@@ -22,10 +23,13 @@ import com.hospital.registration.registration.domain.service.SourceLockService;
 import com.hospital.registration.schedule.domain.entity.Schedule;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.Objects;
+import java.util.regex.Pattern;
 
 /**
  * 挂号应用服务（核心业务，C2/C3 复杂度）。
@@ -34,6 +38,9 @@ import java.time.LocalDateTime;
 @Service
 @RequiredArgsConstructor
 public class RegistrationApplicationService {
+
+    private static final Pattern IDEMPOTENCY_KEY_PATTERN =
+            Pattern.compile("[A-Za-z0-9._-]{16,64}");
 
     private final RegistrationApplicationRepository registrationRepository;
     private final SourceLockService sourceLockService;
@@ -47,9 +54,28 @@ public class RegistrationApplicationService {
      */
     @Transactional
     public Registration create(CreateRegistrationCommand command) {
+        requireUserId(command.getUserId());
+        String idempotencyKey = requireIdempotencyKey(command.getIdempotencyKey());
+        Registration existing = registrationRepository
+                .findRegistrationByUserIdAndIdempotencyKey(
+                        command.getUserId(), idempotencyKey);
+        if (existing != null) {
+            if (!Objects.equals(existing.getScheduleId(), command.getScheduleId())) {
+                throw BizException.of(409, "幂等键已用于其他排班");
+            }
+            return existing;
+        }
+
         Schedule schedule = registrationRepository.findSchedule(command.getScheduleId());
-        if (schedule == null || schedule.getStatus() != 0) {
+        if (schedule == null || !Objects.equals(
+                schedule.getStatus(), ScheduleStatus.NORMAL.getCode())) {
             throw BizException.of(404, "排班不存在或已停诊");
+        }
+        Registration active = registrationRepository.findActiveByUserIdAndScheduleId(
+                command.getUserId(), command.getScheduleId(),
+                RegStatus.activeScheduleStatusCodes());
+        if (active != null) {
+            throw BizException.of(409, "您已预约该排班，请勿重复提交");
         }
 
         // 锁定号源（Redis + DB 双保险）
@@ -62,10 +88,15 @@ public class RegistrationApplicationService {
         reg.setSourceId(sourceId);
         reg.setDoctorId(schedule.getDoctorId());
         reg.setOrderNo(BizUtils.genOrderNo());
+        reg.setIdempotencyKey(idempotencyKey);
         reg.setStatus(RegStatus.PENDING_PAY.getCode());
         reg.setAmount(schedule.getRegFee());
         reg.setVersion(0);
-        registrationRepository.insertRegistration(reg);
+        try {
+            registrationRepository.insertRegistration(reg);
+        } catch (DuplicateKeyException ex) {
+            throw BizException.of(409, "预约请求重复或该排班已预约，请刷新后重试");
+        }
 
         // 创建支付单
         Payment payment = new Payment();
@@ -113,6 +144,10 @@ public class RegistrationApplicationService {
         if (payment.getStatus() == PaymentStatus.SUCCESS.getCode()) {
             return;
         }
+        if (payment.getStatus() == PaymentStatus.CLOSED.getCode()
+                || payment.getStatus() == PaymentStatus.REFUNDED.getCode()) {
+            throw BizException.of(409, "支付单已关闭或已退款");
+        }
         Schedule schedule = registrationRepository.findSchedule(reg.getScheduleId());
         if (schedule == null || schedule.getStatus() != ScheduleStatus.NORMAL.getCode()) {
             throw BizException.of(409, "排班已停诊，订单不可支付");
@@ -126,13 +161,19 @@ public class RegistrationApplicationService {
         // 状态机流转：待支付 → 待就诊
         stateMachine.onPaid(reg);
         updateRegistration(reg);
+        sourceLockService.occupy(reg.getScheduleId(), reg.getSourceId());
         eventPublisher.publishEvent(new PaymentSucceededEvent(
                 reg.getUserId(), reg.getId(), reg.getOrderNo(), reg.getAmount()));
     }
 
     private void failPayment(Payment payment, Registration reg) {
         if (payment.getStatus() == PaymentStatus.SUCCESS.getCode()
-                || payment.getStatus() == PaymentStatus.FAILED.getCode()) {
+                || payment.getStatus() == PaymentStatus.FAILED.getCode()
+                || payment.getStatus() == PaymentStatus.CLOSED.getCode()
+                || payment.getStatus() == PaymentStatus.REFUNDED.getCode()) {
+            return;
+        }
+        if (!Objects.equals(reg.getStatus(), RegStatus.PENDING_PAY.getCode())) {
             return;
         }
         payment.setStatus(PaymentStatus.FAILED.getCode());
@@ -151,10 +192,47 @@ public class RegistrationApplicationService {
             throw BizException.of(404, "挂号单不存在");
         }
         requirePatientOwnership(reg);
+        int previousStatus = reg.getStatus();
+        Payment payment = registrationRepository.findPaymentByRegistrationId(reg.getId());
+        if (previousStatus == RegStatus.PENDING_VISIT.getCode()
+                && (payment == null
+                || payment.getStatus() != PaymentStatus.SUCCESS.getCode())) {
+            throw BizException.of(409, "已支付订单的支付状态异常，无法取消");
+        }
         stateMachine.onCancelled(reg);
         updateRegistration(reg);
-        // 释放号源
-        sourceLockService.release(reg.getScheduleId(), reg.getSourceId());
+        if (previousStatus == RegStatus.PENDING_VISIT.getCode()) {
+            refundPayment(payment, reg);
+        } else {
+            closePayment(payment);
+        }
+        releaseSourceIfPresent(reg);
+    }
+
+    /**
+     * 超时关闭待支付挂号单：关闭支付单、释放号源并发送超时通知。
+     *
+     * @param registrationId 挂号单 ID
+     * @return 本次是否实际关闭
+     */
+    @Transactional
+    public boolean expirePendingPayment(Long registrationId) {
+        Registration reg = registrationRepository.findRegistration(registrationId);
+        if (reg == null || !Objects.equals(reg.getStatus(), RegStatus.PENDING_PAY.getCode())) {
+            return false;
+        }
+        Payment payment = registrationRepository.findPaymentByRegistrationId(reg.getId());
+        if (payment != null
+                && payment.getStatus() == PaymentStatus.SUCCESS.getCode()) {
+            throw BizException.of(409, "待支付挂号单存在已成功支付记录，请人工核对");
+        }
+        stateMachine.onCancelled(reg, CancelReason.PAYMENT_TIMEOUT);
+        updateRegistration(reg);
+        closePayment(payment);
+        releaseSourceIfPresent(reg);
+        eventPublisher.publishEvent(new RegistrationTimedOutEvent(
+                reg.getUserId(), reg.getId(), reg.getOrderNo()));
+        return true;
     }
 
     /**
@@ -172,11 +250,19 @@ public class RegistrationApplicationService {
                                 RegStatus.PENDING_PAY.getCode(),
                                 RegStatus.PENDING_VISIT.getCode()));
         for (Registration registration : registrations) {
+            Payment payment = registrationRepository
+                    .findPaymentByRegistrationId(registration.getId());
             if (registration.getStatus() == RegStatus.PENDING_PAY.getCode()) {
                 stateMachine.onCancelled(registration, CancelReason.DOCTOR_STOPPED);
+                closePayment(payment);
             } else {
                 stateMachine.onScheduleStopped(registration);
+                if (payment != null
+                        && payment.getStatus() == PaymentStatus.SUCCESS.getCode()) {
+                    refundPayment(payment, registration);
+                }
             }
+            invalidateSourceIfPresent(registration);
             updateRegistration(registration);
         }
         return registrations.size();
@@ -315,6 +401,61 @@ public class RegistrationApplicationService {
 
     private void updateRegistration(Registration registration) {
         registrationRepository.updateRegistrationWithVersion(registration);
+    }
+
+    private void closePayment(Payment payment) {
+        if (payment == null) {
+            return;
+        }
+        if (payment.getStatus() == PaymentStatus.SUCCESS.getCode()) {
+            throw BizException.of(409, "支付单已成功，不能关闭");
+        }
+        if (payment.getStatus() == PaymentStatus.CLOSED.getCode()
+                || payment.getStatus() == PaymentStatus.REFUNDED.getCode()) {
+            return;
+        }
+        payment.setStatus(PaymentStatus.CLOSED.getCode());
+        registrationRepository.updatePayment(payment);
+    }
+
+    private void refundPayment(Payment payment, Registration registration) {
+        if (payment == null || payment.getStatus() != PaymentStatus.SUCCESS.getCode()) {
+            throw BizException.of(409, "支付单状态不支持退款");
+        }
+        payment.setStatus(PaymentStatus.REFUNDED.getCode());
+        payment.setRefundTime(LocalDateTime.now());
+        registrationRepository.updatePayment(payment);
+        eventPublisher.publishEvent(new PaymentRefundedEvent(
+                registration.getUserId(), registration.getId(),
+                registration.getOrderNo(), registration.getAmount()));
+    }
+
+    private void releaseSourceIfPresent(Registration registration) {
+        if (registration.getSourceId() != null) {
+            sourceLockService.release(
+                    registration.getScheduleId(), registration.getSourceId());
+        }
+    }
+
+    private void invalidateSourceIfPresent(Registration registration) {
+        if (registration.getSourceId() != null) {
+            sourceLockService.invalidate(
+                    registration.getScheduleId(), registration.getSourceId());
+        }
+    }
+
+    private void requireUserId(Long userId) {
+        if (userId == null) {
+            throw BizException.of(401, "未登录");
+        }
+    }
+
+    private String requireIdempotencyKey(String idempotencyKey) {
+        if (idempotencyKey == null
+                || !IDEMPOTENCY_KEY_PATTERN.matcher(idempotencyKey.trim()).matches()) {
+            throw BizException.of(400, "缺少或非法的 Idempotency-Key");
+        }
+        return idempotencyKey.trim();
     }
 
     /**

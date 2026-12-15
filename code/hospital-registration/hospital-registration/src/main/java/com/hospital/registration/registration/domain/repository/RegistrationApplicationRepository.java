@@ -18,11 +18,18 @@ public interface RegistrationApplicationRepository {
 
     Registration findRegistrationByOrderNo(String orderNo);
 
+    Registration findRegistrationByUserIdAndIdempotencyKey(Long userId, String idempotencyKey);
+
+    Registration findActiveByUserIdAndScheduleId(
+            Long userId, Long scheduleId, List<Integer> activeStatuses);
+
     void insertRegistration(Registration registration);
 
     void updateRegistrationWithVersion(Registration registration);
 
     Payment findPaymentByOutTradeNo(String outTradeNo);
+
+    Payment findPaymentByRegistrationId(Long registrationId);
 
     void insertPayment(Payment payment);
 

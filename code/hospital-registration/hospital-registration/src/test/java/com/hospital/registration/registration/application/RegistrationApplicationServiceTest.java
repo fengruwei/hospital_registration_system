@@ -9,6 +9,8 @@ import com.hospital.registration.common.enums.CancelReason;
 import com.hospital.registration.common.enums.ScheduleStatus;
 import com.hospital.registration.common.event.PaymentSucceededEvent;
 import com.hospital.registration.common.event.PaymentFailedEvent;
+import com.hospital.registration.common.event.PaymentRefundedEvent;
+import com.hospital.registration.common.event.RegistrationTimedOutEvent;
 import com.hospital.registration.common.exception.BizException;
 import com.hospital.registration.registration.application.dto.CreateRegistrationCommand;
 import com.hospital.registration.registration.domain.entity.Payment;
@@ -86,6 +88,7 @@ class RegistrationApplicationServiceTest {
         reg.setUserId(4L);
         reg.setDoctorId(1L);
         reg.setScheduleId(1L);
+        reg.setSourceId(100L);
         reg.setStatus(RegStatus.PENDING_PAY.getCode());
         reg.setOrderNo("ORDER-10");
         reg.setAmount(new BigDecimal("20.00"));
@@ -109,6 +112,7 @@ class RegistrationApplicationServiceTest {
         assertEquals(PaymentStatus.SUCCESS.getCode(), payment.getStatus());
         verify(stateMachine).onPaid(reg);
         verify(registrationRepository).updateRegistrationWithVersion(reg);
+        verify(sourceLockService).occupy(1L, 100L);
         verify(eventPublisher).publishEvent(any(PaymentSucceededEvent.class));
     }
 
@@ -140,6 +144,18 @@ class RegistrationApplicationServiceTest {
         // 不应再次流转状态机
         verify(stateMachine, never()).onPaid(any());
         verify(registrationRepository, never()).updateRegistrationWithVersion(any());
+        verify(sourceLockService, never()).occupy(any(), any());
+    }
+
+    @Test
+    @DisplayName("支付单已关闭后拒绝再次支付")
+    void pay_rejectsClosedPayment() {
+        payment.setStatus(PaymentStatus.CLOSED.getCode());
+        when(registrationRepository.findPaymentByOutTradeNo("TEST_OUT_TRADE_NO")).thenReturn(payment);
+        when(registrationRepository.findRegistration(10L)).thenReturn(reg);
+
+        assertThrows(BizException.class, () -> service.pay("TEST_OUT_TRADE_NO"));
+        verify(stateMachine, never()).onPaid(any());
     }
 
     @Test
@@ -199,6 +215,54 @@ class RegistrationApplicationServiceTest {
     }
 
     @Test
+    @DisplayName("取消待就诊挂号时模拟退款并释放占用号源")
+    void cancel_paidRegistration_refundsAndReleasesSource() {
+        reg.setStatus(RegStatus.PENDING_VISIT.getCode());
+        payment.setStatus(PaymentStatus.SUCCESS.getCode());
+        when(registrationRepository.findRegistration(10L)).thenReturn(reg);
+        when(registrationRepository.findPaymentByRegistrationId(10L)).thenReturn(payment);
+
+        service.cancel(10L);
+
+        verify(stateMachine).onCancelled(reg);
+        assertEquals(PaymentStatus.REFUNDED.getCode(), payment.getStatus());
+        assertNotNull(payment.getRefundTime());
+        verify(registrationRepository).updatePayment(payment);
+        verify(sourceLockService).release(1L, 100L);
+        verify(eventPublisher).publishEvent(any(PaymentRefundedEvent.class));
+    }
+
+    @Test
+    @DisplayName("取消待支付挂号时关闭支付单并释放锁定号源")
+    void cancel_pendingPay_closesPaymentAndReleasesSource() {
+        when(registrationRepository.findRegistration(10L)).thenReturn(reg);
+        when(registrationRepository.findPaymentByRegistrationId(10L)).thenReturn(payment);
+
+        service.cancel(10L);
+
+        verify(stateMachine).onCancelled(reg);
+        assertEquals(PaymentStatus.CLOSED.getCode(), payment.getStatus());
+        verify(registrationRepository).updatePayment(payment);
+        verify(sourceLockService).release(1L, 100L);
+        verify(eventPublisher, never()).publishEvent(any(PaymentRefundedEvent.class));
+    }
+
+    @Test
+    @DisplayName("超时关单关闭支付单、释放号源并发布超时事件")
+    void expirePendingPayment_closesOrderAndReleasesSource() {
+        when(registrationRepository.findRegistration(10L)).thenReturn(reg);
+        when(registrationRepository.findPaymentByRegistrationId(10L)).thenReturn(payment);
+
+        boolean expired = service.expirePendingPayment(10L);
+
+        assertEquals(true, expired);
+        verify(stateMachine).onCancelled(reg, CancelReason.PAYMENT_TIMEOUT);
+        assertEquals(PaymentStatus.CLOSED.getCode(), payment.getStatus());
+        verify(sourceLockService).release(1L, 100L);
+        verify(eventPublisher).publishEvent(any(RegistrationTimedOutEvent.class));
+    }
+
+    @Test
     @DisplayName("挂号单乐观锁冲突时抛出业务异常")
     void pay_rejectsConcurrentStateChange() {
         when(registrationRepository.findPaymentByOutTradeNo("TEST_OUT_TRADE_NO")).thenReturn(payment);
@@ -237,13 +301,67 @@ class RegistrationApplicationServiceTest {
         }).when(registrationRepository).insertPayment(any(Payment.class));
 
         CreateRegistrationCommand command = new CreateRegistrationCommand();
+        command.setUserId(4L);
         command.setScheduleId(1L);
+        command.setIdempotencyKey("idem-12345678901");
         Registration registration = service.create(command);
 
         assertNotNull(registration.getOrderNo());
         ArgumentCaptor<Payment> captor = ArgumentCaptor.forClass(Payment.class);
         verify(registrationRepository).insertPayment(captor.capture());
         assertEquals(registration.getOrderNo(), captor.getValue().getOutTradeNo());
+    }
+
+    @Test
+    @DisplayName("相同幂等键重放时返回已有挂号单且不再扣减号源")
+    void create_idempotentReplayReturnsExistingRegistration() {
+        Registration existing = new Registration();
+        existing.setId(99L);
+        existing.setScheduleId(1L);
+        existing.setUserId(4L);
+        when(registrationRepository.findRegistrationByUserIdAndIdempotencyKey(
+                4L, "idem-12345678901")).thenReturn(existing);
+
+        CreateRegistrationCommand command = new CreateRegistrationCommand();
+        command.setUserId(4L);
+        command.setScheduleId(1L);
+        command.setIdempotencyKey("idem-12345678901");
+
+        Registration result = service.create(command);
+
+        assertEquals(99L, result.getId());
+        verify(sourceLockService, never()).lock(any());
+        verify(registrationRepository, never()).insertRegistration(any());
+    }
+
+    @Test
+    @DisplayName("同一患者同一排班已有有效预约时拒绝重复创建")
+    void create_rejectsDuplicateActiveSchedule() {
+        when(registrationRepository.findSchedule(1L)).thenReturn(normalSchedule());
+        when(registrationRepository.findActiveByUserIdAndScheduleId(
+                eq(4L), eq(1L), any())).thenReturn(new Registration());
+
+        CreateRegistrationCommand command = new CreateRegistrationCommand();
+        command.setUserId(4L);
+        command.setScheduleId(1L);
+        command.setIdempotencyKey("idem-12345678901");
+
+        assertThrows(BizException.class, () -> service.create(command));
+        verify(sourceLockService, never()).lock(any());
+    }
+
+    @Test
+    @DisplayName("创建挂号缺少合法幂等键时返回 400")
+    void create_requiresValidIdempotencyKey() {
+        CreateRegistrationCommand command = new CreateRegistrationCommand();
+        command.setUserId(4L);
+        command.setScheduleId(1L);
+        command.setIdempotencyKey("short");
+
+        BizException exception = assertThrows(
+                BizException.class, () -> service.create(command));
+        assertEquals(400, exception.getCode());
+        verify(registrationRepository, never()).findSchedule(any());
     }
 
     @Test
@@ -273,6 +391,7 @@ class RegistrationApplicationServiceTest {
         assertEquals(1, count);
         verify(stateMachine).onScheduleStopped(reg);
         verify(registrationRepository).updateRegistrationWithVersion(reg);
+        verify(sourceLockService).invalidate(8L, 100L);
     }
 
     @Test
@@ -289,5 +408,34 @@ class RegistrationApplicationServiceTest {
         assertEquals(1, count);
         verify(stateMachine).onCancelled(reg, CancelReason.DOCTOR_STOPPED);
         verify(registrationRepository).updateRegistrationWithVersion(reg);
+        verify(sourceLockService).invalidate(8L, 100L);
+    }
+
+    @Test
+    @DisplayName("排班停诊：已支付挂号模拟退款并使号源失效")
+    void stopBySchedule_refundsPaidRegistration() {
+        reg.setId(23L);
+        reg.setScheduleId(8L);
+        reg.setStatus(RegStatus.PENDING_VISIT.getCode());
+        payment.setStatus(PaymentStatus.SUCCESS.getCode());
+        when(registrationRepository.findPendingBySchedule(any(), any()))
+                .thenReturn(List.of(reg));
+        when(registrationRepository.findPaymentByRegistrationId(23L)).thenReturn(payment);
+
+        service.stopBySchedule(8L);
+
+        assertEquals(PaymentStatus.REFUNDED.getCode(), payment.getStatus());
+        verify(registrationRepository).updatePayment(payment);
+        verify(sourceLockService).invalidate(8L, 100L);
+        verify(eventPublisher).publishEvent(any(PaymentRefundedEvent.class));
+    }
+
+    private Schedule normalSchedule() {
+        Schedule schedule = new Schedule();
+        schedule.setId(1L);
+        schedule.setDoctorId(1L);
+        schedule.setStatus(ScheduleStatus.NORMAL.getCode());
+        schedule.setRegFee(new BigDecimal("20.00"));
+        return schedule;
     }
 }

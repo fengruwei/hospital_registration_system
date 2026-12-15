@@ -23,6 +23,8 @@ public interface RbacRepository {
 
     Long findRoleIdByCode(String roleCode);
 
+    Long findPermissionIdByCode(String permissionCode);
+
     int countUsersByIds(List<Long> userIds);
 
     int countRolesByIds(List<Long> roleIds);

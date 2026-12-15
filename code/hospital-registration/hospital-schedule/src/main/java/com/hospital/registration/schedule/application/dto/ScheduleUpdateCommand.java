@@ -1,9 +1,12 @@
 package com.hospital.registration.schedule.application.dto;
 
 import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Digits;
+import jakarta.validation.constraints.FutureOrPresent;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
 import lombok.Data;
 
 import java.math.BigDecimal;
@@ -16,12 +19,15 @@ import java.time.LocalDate;
 public class ScheduleUpdateCommand {
 
     @NotNull(message = "科室不能为空")
+    @Positive(message = "科室 ID 必须为正数")
     private Long deptId;
 
     @NotNull(message = "医生不能为空")
+    @Positive(message = "医生 ID 必须为正数")
     private Long doctorId;
 
     @NotNull(message = "出诊日期不能为空")
+    @FutureOrPresent(message = "出诊日期不能早于今天")
     private LocalDate workDate;
 
     @NotNull(message = "出诊时段不能为空")
@@ -36,5 +42,6 @@ public class ScheduleUpdateCommand {
 
     @NotNull(message = "挂号费不能为空")
     @DecimalMin(value = "0", message = "挂号费不能小于 0")
+    @Digits(integer = 8, fraction = 2, message = "挂号费最多 8 位整数、2 位小数")
     private BigDecimal regFee;
 }

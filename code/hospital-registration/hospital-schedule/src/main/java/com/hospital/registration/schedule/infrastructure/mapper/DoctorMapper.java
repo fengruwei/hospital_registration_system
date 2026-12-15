@@ -16,6 +16,20 @@ import java.util.List;
 public interface DoctorMapper extends BaseMapper<Doctor> {
 
     /**
+     * 按主键查询医生档案（排除非表字段 real_name）。
+     *
+     * @param id 医生 ID
+     * @return 医生档案
+     */
+    @Select("""
+            SELECT id, user_id, dept_id, title, specialty, introduction,
+                   status, create_time, update_time
+            FROM t_doctor
+            WHERE id = #{id}
+            """)
+    Doctor selectDoctorById(@Param("id") Long id);
+
+    /**
      * 按登录用户 ID 查询医生档案。
      *
      * @param userId 登录用户 ID

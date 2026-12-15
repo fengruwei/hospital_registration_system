@@ -23,6 +23,8 @@ logs/
 # Node / Vite
 **/node_modules/
 **/dist/
+**/playwright-report/
+**/test-results/
 
 # Local environment and secrets
 **/.env

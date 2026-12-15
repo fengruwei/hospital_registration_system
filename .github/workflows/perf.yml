@@ -1,0 +1,57 @@
+name: Performance Baseline
+
+on:
+  workflow_dispatch:
+    inputs:
+      rate:
+        description: Requests per second
+        required: false
+        default: "80"
+      duration:
+        description: Test duration
+        required: false
+        default: "20s"
+
+jobs:
+  k6:
+    runs-on: ubuntu-latest
+    env:
+      DB_PASSWORD: ci-strong-db-password
+      JWT_SECRET: ci-only-jwt-secret-key-at-least-32-bytes-long
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start stack
+        working-directory: code/hospital-registration
+        run: |
+          docker compose up -d --build --remove-orphans
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1/health >/dev/null; then
+              exit 0
+            fi
+            sleep 2
+          done
+          exit 1
+      - name: Prepare future schedule
+        working-directory: code/hospital-registration
+        run: |
+          docker compose exec -T -e MYSQL_PWD="$DB_PASSWORD" mysql \
+            mysql -uroot hospital_prod -e \
+            "SET @start=(SELECT COALESCE(MAX(id),0)+1 FROM t_schedule); INSERT INTO t_schedule(dept_id,doctor_id,work_date,period,total_num,reg_fee,status) SELECT 1,1,DATE_ADD(CURDATE(),INTERVAL 30 DAY),0,1,20.00,0 FROM (SELECT 0 n UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9) a CROSS JOIN (SELECT 0 n UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9) b CROSS JOIN (SELECT 0 n UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9) c WHERE a.n+b.n*10+c.n*100<1600; INSERT INTO t_source(schedule_id,source_no,status) SELECT id,1,0 FROM t_schedule WHERE id>=@start; SELECT @start;" \
+            | tail -n 1 > /tmp/schedule_id
+          cat /tmp/schedule_id
+      - name: Run k6 appointment submit
+        working-directory: code/hospital-registration
+        run: |
+          SCHEDULE_ID=$(cat /tmp/schedule_id)
+          docker run --rm --network hospital-registration_default \
+            -v "$PWD/perf/k6:/scripts:ro" \
+            -e BASE_URL=http://nginx \
+            -e SCHEDULE_START_ID="$SCHEDULE_ID" \
+            -e SCHEDULE_COUNT=1600 \
+            -e RATE="${{ inputs.rate }}" \
+            -e DURATION="${{ inputs.duration }}" \
+            grafana/k6 run /scripts/appointment-submit.js
+      - name: Stop stack
+        if: always()
+        working-directory: code/hospital-registration
+        run: docker compose down -v --remove-orphans

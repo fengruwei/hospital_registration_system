@@ -4,7 +4,7 @@ import com.hospital.registration.auth.domain.model.SystemConfigKey;
 import com.hospital.registration.auth.domain.repository.SystemConfigValueProvider;
 import com.hospital.registration.common.enums.MessageType;
 import com.hospital.registration.common.enums.RegStatus;
-import com.hospital.registration.common.enums.CancelReason;
+import com.hospital.registration.registration.application.RegistrationApplicationService;
 import com.hospital.registration.registration.domain.entity.Registration;
 import com.hospital.registration.registration.domain.repository.RegistrationTaskRepository;
 import com.hospital.registration.registration.domain.service.RegistrationStateMachine;
@@ -25,6 +25,7 @@ import java.util.List;
  *   <li>就诊前一日提醒推送</li>
  *   <li>超时未支付订单自动关闭</li>
  *   <li>就诊日未报到自动标记爽约</li>
+ *   <li>失败消息事件定时补偿</li>
  * </ul>
  */
 @Slf4j
@@ -37,6 +38,8 @@ public class ScheduledTasks {
     private final MessageApplicationService messageApplicationService;
     private final RegistrationStateMachine stateMachine;
     private final SystemConfigValueProvider systemConfigValueProvider;
+    private final RegistrationApplicationService registrationApplicationService;
+    private final MessageCompensationApplicationService compensationApplicationService;
 
     /**
      * 就诊前一日提醒：每天 18:00 扫描明日待就诊的挂号单，推送站内信。
@@ -74,15 +77,17 @@ public class ScheduledTasks {
         LocalDateTime deadline = LocalDateTime.now().minusMinutes(timeoutMinutes);
         List<Registration> regs =
                 registrationTaskRepository.findPendingPayCreatedBefore(deadline);
+        int closed = 0;
         for (Registration reg : regs) {
             try {
-                stateMachine.onCancelled(reg, CancelReason.PAYMENT_TIMEOUT);
-                updateRegistration(reg);
+                if (registrationApplicationService.expirePendingPayment(reg.getId())) {
+                    closed++;
+                }
             } catch (Exception e) {
                 log.warn("关单失败 regId={}: {}", reg.getId(), e.getMessage());
             }
         }
-        log.info("超时关单：关闭 {} 条超时订单", regs.size());
+        log.info("超时关单：关闭 {} 条超时订单", closed);
     }
 
     /**
@@ -106,6 +111,17 @@ public class ScheduledTasks {
             }
         }
         log.info("爽约标记：处理 {} 条", count);
+    }
+
+    /**
+     * 补偿重试失败的消息事件。
+     */
+    @Scheduled(fixedDelay = 120000, initialDelay = 90000)
+    public void retryFailedMessageEvents() {
+        int succeeded = compensationApplicationService.retryDue();
+        if (succeeded > 0) {
+            log.info("消息补偿重试成功 {} 条", succeeded);
+        }
     }
 
     private void updateRegistration(Registration registration) {

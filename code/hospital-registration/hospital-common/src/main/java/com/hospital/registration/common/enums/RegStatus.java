@@ -3,6 +3,7 @@ package com.hospital.registration.common.enums;
 import lombok.Getter;
 
 import java.util.Arrays;
+import java.util.List;
 import java.util.Set;
 
 /**
@@ -55,6 +56,10 @@ public enum RegStatus {
     /** 合法的报到前状态：待就诊 */
     private static final Set<RegStatus> CHECKINNABLE = Set.of(PENDING_VISIT);
 
+    /** 仍占用该排班名额的状态 */
+    private static final Set<RegStatus> SCHEDULE_ACTIVE =
+            Set.of(PENDING_PAY, PENDING_VISIT, CHECKED_IN);
+
     /** 判断当前状态是否可取消 */
     public boolean cancellable() {
         return CANCELLABLE.contains(this);
@@ -63,5 +68,17 @@ public enum RegStatus {
     /** 判断当前状态是否可报到 */
     public boolean checkInnable() {
         return CHECKINNABLE.contains(this);
+    }
+
+    /**
+     * 查询仍占用排班名额的状态编码。
+     *
+     * @return 状态编码列表
+     */
+    public static List<Integer> activeScheduleStatusCodes() {
+        return SCHEDULE_ACTIVE.stream()
+                .map(RegStatus::getCode)
+                .sorted()
+                .toList();
     }
 }

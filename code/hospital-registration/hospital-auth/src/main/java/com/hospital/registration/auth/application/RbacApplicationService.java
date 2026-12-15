@@ -22,6 +22,7 @@ import java.util.List;
 public class RbacApplicationService {
 
     private static final String ADMIN_ROLE_CODE = "ADMIN";
+    private static final String USER_MANAGE_PERMISSION_CODE = "user:manage";
 
     private final RbacRepository rbacRepository;
     private final CurrentUserProvider currentUserProvider;
@@ -114,6 +115,14 @@ public class RbacApplicationService {
                 && rbacRepository.countPermissionsByIds(normalizedPermissionIds)
                 != normalizedPermissionIds.size()) {
             throw BizException.of(400, "包含不存在的权限");
+        }
+        Long adminRoleId = rbacRepository.findRoleIdByCode(ADMIN_ROLE_CODE);
+        Long userManagePermissionId =
+                rbacRepository.findPermissionIdByCode(USER_MANAGE_PERMISSION_CODE);
+        if (roleId.equals(adminRoleId)
+                && (userManagePermissionId == null
+                || !normalizedPermissionIds.contains(userManagePermissionId))) {
+            throw BizException.of(409, "不能移除 ADMIN 角色的用户管理权限");
         }
         rbacRepository.replaceRolePermissions(roleId, normalizedPermissionIds);
     }

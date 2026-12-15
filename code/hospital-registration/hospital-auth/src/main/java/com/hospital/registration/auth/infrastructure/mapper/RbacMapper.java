@@ -42,6 +42,9 @@ public interface RbacMapper {
     @Select("SELECT id FROM t_role WHERE role_code = #{roleCode} LIMIT 1")
     Long selectRoleIdByCode(@Param("roleCode") String roleCode);
 
+    @Select("SELECT id FROM t_permission WHERE perm_code = #{permCode} LIMIT 1")
+    Long selectPermissionIdByCode(@Param("permCode") String permCode);
+
     @Select("""
             <script>
             SELECT COUNT(*) FROM t_user

@@ -24,6 +24,8 @@ public class TraceIdFilter extends OncePerRequestFilter {
 
     public static final String HEADER = "X-Trace-Id";
     public static final String MDC_KEY = "traceId";
+    public static final String SPAN_HEADER = "X-Span-Id";
+    public static final String SPAN_MDC_KEY = "spanId";
 
     private static final Pattern VALID_TRACE_ID =
             Pattern.compile("[A-Za-z0-9._-]{1,64}");
@@ -37,13 +39,17 @@ public class TraceIdFilter extends OncePerRequestFilter {
         if (!StringUtils.hasText(traceId) || !VALID_TRACE_ID.matcher(traceId).matches()) {
             traceId = UUID.randomUUID().toString().replace("-", "");
         }
+        String spanId = UUID.randomUUID().toString().replace("-", "").substring(0, 16);
 
         MDC.put(MDC_KEY, traceId);
+        MDC.put(SPAN_MDC_KEY, spanId);
         response.setHeader(HEADER, traceId);
+        response.setHeader(SPAN_HEADER, spanId);
         try {
             filterChain.doFilter(request, response);
         } finally {
             MDC.remove(MDC_KEY);
+            MDC.remove(SPAN_MDC_KEY);
         }
     }
 }

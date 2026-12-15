@@ -22,11 +22,14 @@ public class Payment {
     /** 支付金额 */
     private BigDecimal amount;
 
-    /** 状态（0待支付/1成功/2失败） */
+    /** 状态（0待支付/1成功/2失败/3已关闭/4已退款） */
     private Integer status;
 
     /** 支付完成时间 */
     private LocalDateTime payTime;
+
+    /** 模拟退款完成时间 */
+    private LocalDateTime refundTime;
 
     private LocalDateTime createTime;
 }

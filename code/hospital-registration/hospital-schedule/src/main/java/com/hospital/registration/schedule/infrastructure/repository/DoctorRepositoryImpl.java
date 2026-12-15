@@ -36,7 +36,7 @@ public class DoctorRepositoryImpl implements DoctorRepository {
 
     @Override
     public Doctor findById(Long id) {
-        return doctorMapper.selectById(id);
+        return doctorMapper.selectDoctorById(id);
     }
 
     @Override

@@ -46,6 +46,24 @@ public class RegistrationApplicationRepositoryImpl implements RegistrationApplic
     }
 
     @Override
+    public Registration findRegistrationByUserIdAndIdempotencyKey(
+            Long userId, String idempotencyKey) {
+        return registrationMapper.selectByIdempotencyKey(userId, idempotencyKey);
+    }
+
+    @Override
+    public Registration findActiveByUserIdAndScheduleId(
+            Long userId, Long scheduleId, List<Integer> activeStatuses) {
+        List<Registration> list = registrationMapper.selectList(
+                new LambdaQueryWrapper<Registration>()
+                        .eq(Registration::getUserId, userId)
+                        .eq(Registration::getScheduleId, scheduleId)
+                        .in(Registration::getStatus, activeStatuses)
+                        .orderByDesc(Registration::getId));
+        return list.isEmpty() ? null : list.get(0);
+    }
+
+    @Override
     public void insertRegistration(Registration registration) {
         registrationMapper.insert(registration);
     }
@@ -62,6 +80,13 @@ public class RegistrationApplicationRepositoryImpl implements RegistrationApplic
     public Payment findPaymentByOutTradeNo(String outTradeNo) {
         return paymentMapper.selectOne(new LambdaQueryWrapper<Payment>()
                 .eq(Payment::getOutTradeNo, outTradeNo));
+    }
+
+    @Override
+    public Payment findPaymentByRegistrationId(Long registrationId) {
+        List<Payment> list = paymentMapper.selectList(new LambdaQueryWrapper<Payment>()
+                .eq(Payment::getRegistrationId, registrationId));
+        return list.isEmpty() ? null : list.get(0);
     }
 
     @Override

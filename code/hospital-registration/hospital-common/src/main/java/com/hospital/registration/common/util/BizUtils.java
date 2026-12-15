@@ -13,18 +13,21 @@ import java.util.UUID;
  */
 public final class BizUtils {
 
-    private static final DateTimeFormatter ORDER_NO_FMT = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
+    private static final DateTimeFormatter ORDER_NO_FMT =
+            DateTimeFormatter.ofPattern("yyyyMMddHHmmssSSS");
 
     private BizUtils() {
     }
 
     /**
-     * 生成业务订单号：时间戳(14位) + 6 位随机，共 20+ 位。
+     * 生成业务订单号：毫秒时间戳(17位) + 15 位随机十六进制，共 32 位。
      * <p>唯一性由数据库 uk_order_no 唯一约束兜底。</p>
      */
     public static String genOrderNo() {
         String ts = LocalDateTime.now().format(ORDER_NO_FMT);
-        String rand = String.format("%06d", (int) (Math.random() * 1000000));
+        String rand = UUID.randomUUID().toString()
+                .replace("-", "")
+                .substring(0, 15);
         return ts + rand;
     }
 

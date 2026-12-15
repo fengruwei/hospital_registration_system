@@ -28,6 +28,9 @@ public class Registration {
     /** 业务订单号 */
     private String orderNo;
 
+    /** 预约请求幂等键 */
+    private String idempotencyKey;
+
     /** 状态（0待支付/1待就诊/2已报到/3已完成/4已取消/5停诊取消/6爽约） */
     private Integer status;
 

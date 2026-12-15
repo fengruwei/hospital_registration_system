@@ -26,3 +26,8 @@ export function createRequestNonce() {
   const random = Math.random().toString(36).slice(2, 12)
   return `lt-${__VU}-${__ITER}-${Date.now()}-${random}`
 }
+
+export function createIdempotencyKey() {
+  const random = Math.random().toString(36).slice(2, 12)
+  return `idem-${__VU}-${__ITER}-${Date.now()}-${random}`
+}

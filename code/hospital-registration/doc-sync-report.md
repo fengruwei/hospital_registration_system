@@ -1,5 +1,44 @@
 # 文档同步报告
 
+日期：2026-12-15
+
+## 状态闭环、预约幂等、RBAC 权限码与运行韧性补齐
+
+### 本次代码与配置变更
+
+- 状态闭环：支付成功将号源从 `LOCKED(1)` 迁为 `OCCUPIED(2)`；超时关单关闭支付单、释放号源并发布超时事件；患者取消和停诊取消按支付状态关闭或模拟退款，支付单新增 `CLOSED(3)`、`REFUNDED(4)` 与 `refund_time`
+- 预约一致性：创建挂号要求 16-64 位 `Idempotency-Key`；同一患者同一排班存在待支付/待就诊/已报到预约时拒绝重复；V8 增加幂等唯一键和活动预约生成列唯一键；订单号升级为 32 位
+- RBAC 与配置安全：接口按“角色 + 权限码”双重鉴权，新增 `payment:callback` 权限；移除基础/生产配置及 Compose 默认 JWT/数据库密码；补齐注册、排班、号源、金额和归属校验
+- 缓存与补偿：排班列表、号源余量、可用号源增加 Redis 缓存和 TTL 抖动；锁号前读具体号源并 `FOR UPDATE SKIP LOCKED`；通知改为提交后异步执行，失败落 `t_message_delivery_failure` 并定时补偿，最多重试 3 次
+- 可观测与运维：增加 `traceId`/`spanId`、Prometheus 直方图、5 条告警规则、6 小时 MySQL 一致性备份、SHA-256 校验、隔离库恢复、异地备份脚本、GitHub Actions CI/压测工作流、Playwright E2E 和部署检查清单
+- 文档同步脚本：`scan-tables.py` 跳过构建产物并去重，预期表数更新为 18
+
+### 结构与数据扫描
+
+- `scan-structure.py`：19 个 Controller，模块四层结构未变化
+- `scan-tables.py`：去重后 18 张业务表，Flyway 迁移 V1-V10，与数据字典一致
+- `check-layering.py`：检查 167 个 main Java 文件，架构约束通过
+
+### 校验结果
+
+- `mvn verify`：全部 9 个模块构建成功；134 个测试中 128 个执行成功、0 失败，6 个 Testcontainers 用例因构建容器未挂载 Docker Socket 跳过；JaCoCo 核心 application/domain-service 层 60% 行覆盖门禁全部通过（为 `hospital-visit` 新增 3 个应用服务测试）
+- Testcontainers 真实执行（Docker Socket + `host.docker.internal` + `TESTCONTAINERS_RYUK_DISABLED=true` + API `1.44`）：6 个用例全部通过、0 跳过，覆盖 100 并发抢 1/5 号源、同一患者并发防重、支付占用与取消退款、401/403、权限码缺失 403
+- `npm run build`：前端构建通过；Playwright 本地 Edge 运行 4 条 E2E 全部通过（管理员 RBAC/系统参数、医生接诊、忘记密码两步、患者挂号并取消）
+- 备份恢复：新快照 `hospital_prod-20261215-140527.sql.gz` 通过 gzip/SHA-256 校验，恢复到 `hospital_restore` 后为 19 张表（18 张业务表 + Flyway 历史表）且最新迁移为 V10，验收后已删除临时库
+- 监控验收：Prometheus 抓取 `backend:8080/actuator/prometheus` 为 `up`，加载 5 条告警规则，Alertmanager 就绪；经 Nginx 访问 `/actuator/prometheus` 返回 403，后端指标包含 `http_server_requests_seconds_bucket`
+- `scripts/smoke-test.sh`：health、SPA、登录、个人信息、幂等头 400、首次写请求 200、重复 nonce 409 全部通过
+- Docker Compose 与 YAML：基础配置、monitoring overlay、OpenAPI、GitHub Actions 配置解析通过；`git diff --check` 通过
+- k6 最新基线（80 iter/s × 20s）：NFR-01 预约提交 1601 次、业务成功率 100%、HTTP 失败率 0%、P95 `60.13ms`、P99 `110.78ms`；NFR-02 排班列表 P95 `6.12ms`、号源余量 P95 `6.55ms`，业务成功率 100%，压测临时数据已清理
+
+### 剩余风险与未执行项
+
+- 尚未获得云服务器 SSH、域名和安全组凭据，真实公网部署与公网验收待提供访问方式后执行；本地 Compose 同构部署已通过
+- Alertmanager 当前仅保留告警，生产环境需配置邮件/Webhook 接收器；异地备份需提供 S3 兼容存储凭据
+- 支付与退款、短信验证码仍为课程演示用 Mock，不代表已接入真实支付或短信服务
+- 本地 Windows Docker Desktop 运行 Testcontainers 时需显式挂载 Docker Socket、设置 `host.docker.internal`、禁用 Ryuk 并兼容 Docker API 版本
+
+---
+
 日期：2026-12-14
 
 ## FR-22 口径、密码重置 Mock、JWT 防重放与 NFR 压测补齐

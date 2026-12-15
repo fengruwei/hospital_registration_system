@@ -50,6 +50,11 @@ public class RbacRepositoryImpl implements RbacRepository {
     }
 
     @Override
+    public Long findPermissionIdByCode(String permissionCode) {
+        return rbacMapper.selectPermissionIdByCode(permissionCode);
+    }
+
+    @Override
     public int countUsersByIds(List<Long> userIds) {
         return rbacMapper.countUsersByIds(userIds);
     }

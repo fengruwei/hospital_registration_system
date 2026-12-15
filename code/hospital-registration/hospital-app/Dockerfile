@@ -10,10 +10,8 @@ COPY hospital-visit/pom.xml hospital-visit/
 COPY hospital-message/pom.xml hospital-message/
 COPY hospital-statistics/pom.xml hospital-statistics/
 COPY hospital-app/pom.xml hospital-app/
-# 先下载依赖（利用缓存）
-RUN mvn -q -B dependency:go-offline || true
 COPY . .
-RUN mvn -q -B clean package -DskipTests
+RUN --mount=type=cache,target=/root/.m2 mvn -q -B clean package -DskipTests
 
 FROM eclipse-temurin:17-jre
 RUN apt-get update \

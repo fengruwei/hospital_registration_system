@@ -41,6 +41,26 @@ public class SourceLockService {
     }
 
     /**
+     * 支付成功后确认号源占用。
+     *
+     * @param scheduleId 排班 ID
+     * @param sourceId 号源 ID
+     */
+    public void occupy(Long scheduleId, Long sourceId) {
+        sourceLockRepository.occupy(scheduleId, sourceId);
+    }
+
+    /**
+     * 排班停诊时使号源失效。
+     *
+     * @param scheduleId 排班 ID
+     * @param sourceId 号源 ID
+     */
+    public void invalidate(Long scheduleId, Long sourceId) {
+        sourceLockRepository.invalidate(scheduleId, sourceId);
+    }
+
+    /**
      * 初始化排班号源余量到 Redis（发布排班时调用）。
      */
     public void initCache(Long scheduleId, int totalNum) {

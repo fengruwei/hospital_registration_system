@@ -1,12 +1,17 @@
 package com.hospital.registration.common.exception;
 
 import com.hospital.registration.common.api.Result;
+import jakarta.validation.ConstraintViolationException;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.BindException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingRequestHeaderException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 /**
  * 全局异常处理器。
@@ -36,6 +41,34 @@ public class GlobalExceptionHandler {
     public Result<Void> handleBindException(BindException e) {
         FieldError fieldError = e.getBindingResult().getFieldError();
         String message = fieldError != null ? fieldError.getDefaultMessage() : "参数绑定失败";
+        return Result.failure(400, message);
+    }
+
+    /** 缺失请求参数、请求头或参数类型错误 */
+    @ExceptionHandler({
+            MissingServletRequestParameterException.class,
+            MissingRequestHeaderException.class,
+            MethodArgumentTypeMismatchException.class
+    })
+    public Result<Void> handleRequestParameterException(Exception e) {
+        log.warn("请求参数异常: {}", e.getMessage());
+        return Result.failure(400, "缺少或非法的请求参数");
+    }
+
+    /** 请求体 JSON 无法解析 */
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public Result<Void> handleNotReadableException(HttpMessageNotReadableException e) {
+        log.warn("请求体解析失败: {}", e.getMessage());
+        return Result.failure(400, "请求体格式错误");
+    }
+
+    /** 方法参数约束校验失败 */
+    @ExceptionHandler(ConstraintViolationException.class)
+    public Result<Void> handleConstraintViolation(ConstraintViolationException e) {
+        String message = e.getConstraintViolations().stream()
+                .findFirst()
+                .map(violation -> violation.getMessage())
+                .orElse("参数校验失败");
         return Result.failure(400, message);
     }
 

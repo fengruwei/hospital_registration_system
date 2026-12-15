@@ -27,6 +27,22 @@ public interface RegistrationMapper extends BaseMapper<Registration> {
     int updateWithVersion(Registration registration);
 
     /**
+     * 按患者和幂等键查询已有挂号单。
+     *
+     * @param userId 患者用户 ID
+     * @param idempotencyKey 幂等键
+     * @return 已存在的挂号单
+     */
+    @Select("""
+            SELECT *
+            FROM t_registration
+            WHERE user_id = #{userId} AND idempotency_key = #{idempotencyKey}
+            LIMIT 1
+            """)
+    Registration selectByIdempotencyKey(@Param("userId") Long userId,
+                                        @Param("idempotencyKey") String idempotencyKey);
+
+    /**
      * 统计排班下未取消的挂号单数量。
      *
      * @param scheduleId 排班 ID

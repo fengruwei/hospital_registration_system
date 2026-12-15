@@ -12,7 +12,8 @@ public enum SourceStatus {
 
     AVAILABLE(0, "可用"),
     LOCKED(1, "锁定"),
-    OCCUPIED(2, "占用");
+    OCCUPIED(2, "占用"),
+    INVALID(3, "失效");
 
     private final int code;
     private final String desc;

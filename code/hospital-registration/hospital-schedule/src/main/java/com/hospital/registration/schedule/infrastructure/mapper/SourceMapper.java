@@ -44,18 +44,53 @@ public interface SourceMapper extends BaseMapper<Source> {
                  @Param("lockedStatus") Integer lockedStatus);
 
     /**
+     * 将已锁定号源确认为已占用。
+     *
+     * @param sourceId 号源 ID
+     * @param lockedStatus 锁定状态
+     * @param occupiedStatus 占用状态
+     * @return 受影响行数
+     */
+    @Update("UPDATE t_source SET status = #{occupiedStatus} " +
+            "WHERE id = #{sourceId} AND status = #{lockedStatus}")
+    int occupyLockedById(@Param("sourceId") Long sourceId,
+                         @Param("lockedStatus") Integer lockedStatus,
+                         @Param("occupiedStatus") Integer occupiedStatus);
+
+    /**
      * 按具体号源 ID 原子释放。
      *
      * @param sourceId 号源 ID
      * @param availableStatus 可用状态
      * @param lockedStatus 锁定状态
+     * @param occupiedStatus 占用状态
      * @return 受影响行数
      */
     @Update("UPDATE t_source SET status = #{availableStatus} " +
-            "WHERE id = #{sourceId} AND status = #{lockedStatus}")
-    int releaseLockedById(@Param("sourceId") Long sourceId,
-                          @Param("availableStatus") Integer availableStatus,
-                          @Param("lockedStatus") Integer lockedStatus);
+            "WHERE id = #{sourceId} AND status IN (#{lockedStatus}, #{occupiedStatus})")
+    int releaseById(@Param("sourceId") Long sourceId,
+                    @Param("availableStatus") Integer availableStatus,
+                    @Param("lockedStatus") Integer lockedStatus,
+                    @Param("occupiedStatus") Integer occupiedStatus);
+
+    /**
+     * 将可用、锁定或占用号源置为失效。
+     *
+     * @param sourceId 号源 ID
+     * @param invalidStatus 失效状态
+     * @param availableStatus 可用状态
+     * @param lockedStatus 锁定状态
+     * @param occupiedStatus 占用状态
+     * @return 受影响行数
+     */
+    @Update("UPDATE t_source SET status = #{invalidStatus} " +
+            "WHERE id = #{sourceId} " +
+            "AND status IN (#{availableStatus}, #{lockedStatus}, #{occupiedStatus})")
+    int invalidateById(@Param("sourceId") Long sourceId,
+                       @Param("invalidStatus") Integer invalidStatus,
+                       @Param("availableStatus") Integer availableStatus,
+                       @Param("lockedStatus") Integer lockedStatus,
+                       @Param("occupiedStatus") Integer occupiedStatus);
 
     /**
      * 查询排班下可用号源数量。

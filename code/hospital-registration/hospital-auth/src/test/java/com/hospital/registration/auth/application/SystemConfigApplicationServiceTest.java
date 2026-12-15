@@ -14,6 +14,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.Optional;
+import java.math.BigDecimal;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -68,6 +69,34 @@ class SystemConfigApplicationServiceTest {
 
         assertEquals(15,
                 service.getInt(SystemConfigKey.PAYMENT_TIMEOUT_MINUTES));
+    }
+
+    @Test
+    @DisplayName("查询小数参数并按类型解析")
+    void getDecimal_readsConfiguredValue() {
+        SystemConfig config = new SystemConfig();
+        config.setConfigKey("schedule.default-reg-fee");
+        config.setConfigValue("35.50");
+        config.setValueType(ConfigValueType.DECIMAL);
+        when(systemConfigRepository.findByKey("schedule.default-reg-fee"))
+                .thenReturn(Optional.of(config));
+
+        assertEquals(new BigDecimal("35.50"),
+                service.getDecimal(SystemConfigKey.SCHEDULE_DEFAULT_REG_FEE));
+    }
+
+    @Test
+    @DisplayName("查询布尔参数")
+    void getBoolean_readsConfiguredValue() {
+        SystemConfig config = new SystemConfig();
+        config.setConfigKey("registration.reminder-enabled");
+        config.setConfigValue("false");
+        config.setValueType(ConfigValueType.BOOLEAN);
+        when(systemConfigRepository.findByKey("registration.reminder-enabled"))
+                .thenReturn(Optional.of(config));
+
+        assertEquals(false,
+                service.getBoolean(SystemConfigKey.VISIT_REMINDER_ENABLED));
     }
 
     private SystemConfig config(ConfigValueType type) {

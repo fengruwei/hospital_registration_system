@@ -84,4 +84,19 @@ class RbacApplicationServiceTest {
 
         assertEquals(400, exception.getCode());
     }
+
+    @Test
+    @DisplayName("不能移除 ADMIN 角色的用户管理权限，避免无人可维护 RBAC")
+    void assignRolePermissions_blocksAdminUserManageRemoval() {
+        when(rbacRepository.countRolesByIds(List.of(3L))).thenReturn(1);
+        when(rbacRepository.countPermissionsByIds(List.of(1L))).thenReturn(1);
+        when(rbacRepository.findRoleIdByCode("ADMIN")).thenReturn(3L);
+        when(rbacRepository.findPermissionIdByCode("user:manage")).thenReturn(2L);
+
+        BizException exception = assertThrows(BizException.class,
+                () -> service.assignRolePermissions(3L, List.of(1L)));
+
+        assertEquals(409, exception.getCode());
+        verify(rbacRepository, never()).replaceRolePermissions(3L, List.of(1L));
+    }
 }

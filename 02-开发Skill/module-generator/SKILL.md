@@ -52,6 +52,11 @@ description: 在"医院挂号管理系统"中按四层架构生成新的业务�
 - 实体类加 `@Version` 时**必须同时注册** `OptimisticLockerInnerInterceptor` 乐观锁插件，二者缺一不可
 - common 模块**不得依赖 ORM/框架**（禁止出现 `IPage`、`com.baomidou.*`），分页结果用纯 POJO `PageResult.of(List, total, pageNum, pageSize)`
 - 分层校验必须递归遍历 `domain/service`、`controller/v1` 等所有子目录；同层内部 import 允许，测试源码不参与生产分层检查
+- 创建类写接口必须具备幂等设计：客户端 `Idempotency-Key` + 数据库唯一约束兜底；同患者同排班需有活动预约唯一键，禁止只依赖前端防连点
+- 定时任务不得只改单表状态：关单/爽约等任务必须调用 application 用例，同步完成支付单、号源、通知等关联状态闭环
+- RBAC 角色权限配置必须真正参与接口鉴权（角色 + 权限码双重校验），不能只做管理页面
+- Redis 缓存必须设置随机抖动 TTL、明确失效时机并在故障时降级查库；并发计数出现负数必须记录指标
+- 事务提交后的异步事件必须有立即重试和持久化补偿，禁止吞掉处理器异常
 
 ## 5. 输出物
 - `XxxController.java`、`XxxApplicationService.java`、`Xxx.java`（领域实体）、`XxxRepository.java`（接口 + Impl）

@@ -51,4 +51,20 @@ class SourceLockServiceTest {
 
         verify(sourceLockRepository).release(1L, 100L);
     }
+
+    @Test
+    @DisplayName("确认占用号源时委托仓储")
+    void occupy_delegatesToRepository() {
+        sourceLockService.occupy(1L, 100L);
+
+        verify(sourceLockRepository).occupy(1L, 100L);
+    }
+
+    @Test
+    @DisplayName("停诊失效号源时委托仓储")
+    void invalidate_delegatesToRepository() {
+        sourceLockService.invalidate(1L, 100L);
+
+        verify(sourceLockRepository).invalidate(1L, 100L);
+    }
 }

@@ -24,6 +24,22 @@ public interface SourceLockRepository {
     void release(Long scheduleId, Long sourceId);
 
     /**
+     * 将已锁定号源确认为已占用。
+     *
+     * @param scheduleId 排班 ID
+     * @param sourceId 号源 ID
+     */
+    void occupy(Long scheduleId, Long sourceId);
+
+    /**
+     * 将已锁定或已占用号源置为失效（排班停诊使用）。
+     *
+     * @param scheduleId 排班 ID
+     * @param sourceId 号源 ID
+     */
+    void invalidate(Long scheduleId, Long sourceId);
+
+    /**
      * 初始化号源缓存余量。
      *
      * @param scheduleId 排班 ID

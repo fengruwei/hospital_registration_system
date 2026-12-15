@@ -5,9 +5,12 @@ info:
   description: |
     除登录、注册、Swagger 和错误页外，全部接口要求 Bearer JWT。
     管理接口要求 ADMIN；挂号创建、支付和取消要求 PATIENT；报到和完成就诊要求 DOCTOR。
+    管理员接口按 RBAC 权限码进一步鉴权：user:manage、schedule:manage、config:manage、
+    audit:view、message:manage、stat:view、payment:callback 等。
     支付、取消和按订单号查询还会校验当前用户是否为订单归属人。
     JWT 有效期 2 小时并包含 jti/nonce；认证后的 POST/PUT/PATCH/DELETE 请求须携带
     16-64 位唯一的 X-Request-Nonce 请求头，服务端 5 分钟内拒绝重复 nonce。
+    创建挂号还必须携带 16-64 位 Idempotency-Key；同一患者同一排班仅允许一条有效预约。
 servers:
   - url: http://localhost
 security:
@@ -342,6 +345,40 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/OperationLogPageResult'
+  /api/registration/create:
+    post:
+      tags: [挂号]
+      summary: 创建挂号（锁定号源）
+      description: |
+        患者只能为本人挂号。相同 Idempotency-Key 重放返回已有挂号单；
+        同一患者同一排班存在待支付/待就诊/已报到/已完成/爽约记录时拒绝重复创建。
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateRegistrationCommand'
+      responses:
+        '200':
+          description: 挂号单创建成功或幂等返回已有挂号单
+  /api/schedule/publish:
+    post:
+      tags: [排班]
+      summary: 发布排班并生成号源（管理员）
+      description: |
+        仅管理员可调用并要求 schedule:manage 权限；科室与医生必须启用且医生属于所选科室，
+        号源数 1-100，出诊日期不得早于今天。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PublishScheduleCommand'
+      responses:
+        '200':
+          description: 排班发布成功，返回排班 ID
   /api/registration/checkin/{id}:
     post:
       tags: [挂号]
@@ -648,7 +685,52 @@ components:
       schema:
         type: integer
         format: int64
+    IdempotencyKey:
+      in: header
+      name: Idempotency-Key
+      required: true
+      description: 创建挂号的请求幂等键
+      schema:
+        type: string
+        minLength: 16
+        maxLength: 64
+        pattern: '^[A-Za-z0-9._-]+$'
   schemas:
+    CreateRegistrationCommand:
+      type: object
+      required: [scheduleId]
+      properties:
+        scheduleId:
+          type: integer
+          format: int64
+          minimum: 1
+    PublishScheduleCommand:
+      type: object
+      required: [deptId, doctorId, workDate, period, totalNum, regFee]
+      properties:
+        deptId:
+          type: integer
+          format: int64
+          minimum: 1
+        doctorId:
+          type: integer
+          format: int64
+          minimum: 1
+        workDate:
+          type: string
+          format: date
+          description: 不得早于今天
+        period:
+          type: integer
+          enum: [0, 1]
+        totalNum:
+          type: integer
+          minimum: 1
+          maximum: 100
+        regFee:
+          type: number
+          format: decimal
+          minimum: 0
     DeptCommand:
       type: object
       required: [deptName, deptCode]
