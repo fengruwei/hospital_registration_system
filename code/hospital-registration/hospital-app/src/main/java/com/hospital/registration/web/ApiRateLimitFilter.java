@@ -126,12 +126,16 @@ public class ApiRateLimitFilter extends OncePerRequestFilter {
     }
 
     private String resolveClientIp(HttpServletRequest request) {
+        // Nginx 以 $remote_addr 覆写 X-Real-IP，优先使用该值，避免客户端伪造代理头绕过限流。
+        String realIp = request.getHeader("X-Real-IP");
+        if (StringUtils.hasText(realIp)) {
+            return realIp.trim();
+        }
         String forwarded = request.getHeader("X-Forwarded-For");
         if (StringUtils.hasText(forwarded)) {
             return forwarded.split(",")[0].trim();
         }
-        String realIp = request.getHeader("X-Real-IP");
-        return StringUtils.hasText(realIp) ? realIp : request.getRemoteAddr();
+        return request.getRemoteAddr();
     }
 
     private record LocalWindow(long epochSecond, int count) {

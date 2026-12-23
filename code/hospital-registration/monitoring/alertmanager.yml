@@ -1,3 +1,4 @@
+# 未设置 ALERT_WEBHOOK_URL 时使用此默认配置，仅接收告警不对外发送
 global:
   resolve_timeout: 5m
 

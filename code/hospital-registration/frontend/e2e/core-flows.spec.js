@@ -14,6 +14,115 @@ async function uiLogin(page, username, password) {
   await page.waitForURL((url) => !url.pathname.startsWith('/login'))
 }
 
+function requestNonce() {
+  return `e2e-nonce-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
+}
+
+function futureDate(days) {
+  const date = new Date(Date.now() + days * 86400000)
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
+}
+
+async function apiLogin(request, username, password) {
+  const response = await request.post('/api/auth/login', {
+    data: { username, password }
+  })
+  expect(response.ok()).toBeTruthy()
+  const body = await response.json()
+  expect(body.code).toBe(0)
+  return body.data.token
+}
+
+async function registerPatient(request, username, password) {
+  const response = await request.post('/api/auth/register', {
+    data: {
+      username,
+      password,
+      realName: 'E2E 患者',
+      phone: '13912345678'
+    }
+  })
+  expect(response.ok()).toBeTruthy()
+  expect((await response.json()).code).toBe(0)
+}
+
+async function publishSchedule(request, token, workDate, totalNum = 5) {
+  const response = await request.post('/api/schedule/publish', {
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'X-Request-Nonce': requestNonce()
+    },
+    data: {
+      deptId: 1,
+      doctorId: 1,
+      workDate,
+      period: 0,
+      totalNum,
+      regFee: 20
+    }
+  })
+  expect(response.ok()).toBeTruthy()
+  const body = await response.json()
+  expect(body.code).toBe(0)
+  return body.data
+}
+
+async function stopSchedule(request, token, scheduleId) {
+  const response = await request.post(`/api/schedule/stop/${scheduleId}`, {
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'X-Request-Nonce': requestNonce()
+    }
+  })
+  expect(response.ok()).toBeTruthy()
+  expect((await response.json()).code).toBe(0)
+}
+
+async function createRegistration(request, token, scheduleId, idempotencyKey) {
+  const response = await request.post('/api/registration/create', {
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'X-Request-Nonce': requestNonce(),
+      'Idempotency-Key': idempotencyKey
+    },
+    data: { scheduleId }
+  })
+  expect(response.ok()).toBeTruthy()
+  const body = await response.json()
+  expect(body.code).toBe(0)
+  return body.data
+}
+
+async function payRegistration(request, token, orderNo) {
+  const response = await request.post(
+    `/api/registration/pay?orderNo=${encodeURIComponent(orderNo)}`,
+    {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'X-Request-Nonce': requestNonce()
+      }
+    }
+  )
+  expect(response.ok()).toBeTruthy()
+  expect((await response.json()).code).toBe(0)
+}
+
+async function waitForMessage(request, token, predicate) {
+  await expect.poll(async () => {
+    const response = await request.get('/api/message/page?pageNum=1&pageSize=20', {
+      headers: { Authorization: `Bearer ${token}` }
+    })
+    if (!response.ok()) {
+      return false
+    }
+    const body = await response.json()
+    return body.code === 0 && body.data.records.some(predicate)
+  }, { timeout: 15000 }).toBe(true)
+}
+
 test('管理员可进入 RBAC 与系统参数页面', async ({ page }) => {
   await uiLogin(page, 'admin', '123456')
 
@@ -113,4 +222,99 @@ test('患者可完成挂号并取消预约', async ({ page, request }) => {
       }
     })
   }
+})
+
+test('患者取消已支付预约后收到退款通知并展示完整状态筛选项', async ({ page, request }) => {
+  const suffix = `${Date.now()}-${Math.floor(Math.random() * 1000)}`
+  const username = `e2e_refund_${suffix}`
+  const password = 'E2ePass123!'
+  await registerPatient(request, username, password)
+  const adminToken = await apiLogin(request, 'admin', '123456')
+  const patientToken = await apiLogin(request, username, password)
+  const scheduleId = await publishSchedule(request, adminToken, futureDate(31), 2)
+  await createRegistration(
+    request,
+    patientToken,
+    scheduleId,
+    `e2e-idempotency-${suffix}`
+  )
+
+  try {
+    await uiLogin(page, username, password)
+    await page.goto('/my-registration')
+    const pendingRow = page.locator('.el-table__row').filter({ hasText: '待支付' }).first()
+    await expect(pendingRow).toBeVisible()
+
+    await pendingRow.getByRole('button', { name: '支付' }).click()
+    await page.getByRole('button', { name: '确定' }).click()
+    const paidRow = page.locator('.el-table__row').filter({ hasText: '待就诊' }).first()
+    await expect(paidRow).toBeVisible()
+
+    await paidRow.getByRole('button', { name: '取消' }).click()
+    await page.getByRole('button', { name: '确定' }).click()
+    await expect(
+      page.locator('.el-table__row').filter({ hasText: '已取消' }).first()
+    ).toBeVisible()
+
+    await expect(
+      page.locator('.el-radio-button').filter({ hasText: '停诊取消' })
+    ).toBeVisible()
+    await expect(
+      page.locator('.el-radio-button').filter({ hasText: '爽约' })
+    ).toBeVisible()
+
+    await waitForMessage(request, patientToken, (message) => message.bizType === 6)
+    await page.goto('/message')
+    await expect(page.getByText('退款通知').first()).toBeVisible()
+  } finally {
+    await stopSchedule(request, adminToken, scheduleId)
+  }
+})
+
+test('管理员停诊后患者收到停诊通知并可按停诊取消筛选', async ({ page, request }) => {
+  const suffix = `${Date.now()}-${Math.floor(Math.random() * 1000)}`
+  const username = `e2e_stop_${suffix}`
+  const password = 'E2ePass123!'
+  await registerPatient(request, username, password)
+  const adminToken = await apiLogin(request, 'admin', '123456')
+  const patientToken = await apiLogin(request, username, password)
+  const scheduleId = await publishSchedule(request, adminToken, futureDate(32), 2)
+  const registration = await createRegistration(
+    request,
+    patientToken,
+    scheduleId,
+    `e2e-idempotency-${suffix}`
+  )
+  await payRegistration(request, patientToken, registration.orderNo)
+  await stopSchedule(request, adminToken, scheduleId)
+
+  await waitForMessage(
+    request,
+    patientToken,
+    (message) => message.bizType === 1 && message.title === '停诊通知'
+  )
+
+  await uiLogin(page, username, password)
+  await page.goto('/my-registration')
+  await page.locator('.el-radio-button').filter({ hasText: '停诊取消' }).click()
+  await expect(
+    page.locator('.el-table__row').filter({ hasText: '停诊取消' }).first()
+  ).toBeVisible()
+
+  await page.goto('/message')
+  await expect(page.getByText('停诊通知').first()).toBeVisible()
+  await page.getByRole('button', { name: '标为已读' }).first().click()
+  await expect(page.getByText('已读').first()).toBeVisible()
+})
+
+test('管理员统计看板展示四类统计指标与图表', async ({ page }) => {
+  await uiLogin(page, 'admin', '123456')
+  await page.goto('/statistics')
+
+  await expect(page.getByText('挂号总量', { exact: true })).toBeVisible()
+  await expect(page.getByText('挂号收入(元)', { exact: true })).toBeVisible()
+  await expect(page.getByText('爽约量', { exact: true })).toBeVisible()
+  await expect(page.getByText('爽约率', { exact: true })).toBeVisible()
+  await expect(page.locator('canvas').first()).toBeVisible()
+  await expect(page.locator('canvas').nth(1)).toBeVisible()
 })

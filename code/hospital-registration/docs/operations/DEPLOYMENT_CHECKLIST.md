@@ -19,7 +19,18 @@ sh scripts/smoke-test.sh
 
 `deploy.sh` 会执行 `docker compose config -q`、重建并启动服务，并等待 Nginx `/health` 就绪。
 
-## 3. 必验项目
+## 3. 通过 GitHub Actions 发布（可选）
+
+仓库提供 `.github/workflows/deploy.yml`，仅允许从 `main` 手动触发：
+
+1. 在 GitHub 仓库设置 `staging`、`production` 两个 Environment（生产环境建议开启 Required reviewers）。
+2. 在对应 Environment 配置 Secrets：`DEPLOY_HOST`、`DEPLOY_USER`、`DEPLOY_PATH`、`DEPLOY_SSH_KEY`；可选 `DEPLOY_PORT`（默认 22）、`DEPLOY_HOST_KEY`。
+3. 服务器预先克隆仓库并准备好 `code/hospital-registration/.env`，工作目录保持 `main` 分支且无未提交改动。
+4. Actions 页面选择 `Deploy` 工作流和环境后手动运行；流水线会拉取 `main`、执行 `deploy.sh` 和 `smoke-test.sh`。
+
+`DEPLOY_PATH` 示例为服务器上的仓库路径 `/opt/hospital_registration_system/code/hospital-registration`，仅允许字母、数字、下划线、点、斜杠和短横线。
+
+## 4. 必验项目
 
 1. `docker compose ps`：MySQL、Redis、后端、Nginx、备份服务为 healthy/running
 2. 公网或本机访问 `http://<host>/` 与 `https://<host>/`（当前默认自签证书）
@@ -34,7 +45,7 @@ sh scripts/smoke-test.sh
 11. `docker compose exec db-backup sh /scripts/verify-backup.sh` 校验最新备份通过
 12. `docker compose exec mysql mysql ...` 查询 `flyway_schema_history` 最新版本为 V10
 
-## 4. 云服务器部署与证据
+## 5. 云服务器部署与证据
 
 在云服务器克隆仓库后进入 `code/hospital-registration`，执行：
 
@@ -56,9 +67,10 @@ curl -fsS http://127.0.0.1/actuator/health > deploy-evidence-health.json
 
 > 真实云服务器地址和凭据由部署者提供；没有服务器 SSH 凭据时只能在本地 Compose 完成同构部署验收。
 
-## 5. 监控与异地备份（可选）
+## 6. 监控与异地备份（可选）
 
 ```sh
+ALERT_WEBHOOK_URL=https://alert.example.com/webhook \
 docker compose -f docker-compose.yml \
   -f monitoring/docker-compose.monitoring.yml \
   --profile monitoring up -d
@@ -67,3 +79,8 @@ docker compose --profile offsite up -d
 ```
 
 监控 UI 仅绑定 `127.0.0.1:9090` 与 `127.0.0.1:9093`，不对外网开放。
+异地备份需在 `.env` 配置 `OFFSITE_BUCKET`、`OFFSITE_ENDPOINT`、`OFFSITE_ACCESS_KEY_ID`、`OFFSITE_SECRET_ACCESS_KEY` 等变量；单次校验可执行：
+
+```sh
+docker compose --profile offsite run --rm -e OFFSITE_RUN_ONCE=true offsite-backup
+```

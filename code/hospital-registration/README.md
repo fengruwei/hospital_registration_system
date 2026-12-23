@@ -85,7 +85,7 @@ hospital-registration/
 - 备份恢复：`docs/operations/RESTORE_RUNBOOK.md`
 - 监控告警：`monitoring/` + `docs/operations/MONITORING_RUNBOOK.md`
 - 压测：`perf/k6/` + `perf/PERFORMANCE_REPORT.md`
-- CI/CD：`.github/workflows/ci.yml`、`.github/workflows/perf.yml`
+- CI/CD：`.github/workflows/ci.yml`、`.github/workflows/perf.yml`、`.github/workflows/security.yml`、`.github/workflows/deploy.yml`
 - E2E：`frontend/e2e/core-flows.spec.js`
 
 ## 七、接口文档
@@ -100,3 +100,5 @@ npm --prefix frontend run test:e2e
 ```
 
 测试覆盖号源并发、预约幂等/防重、支付/退款状态闭环、状态机迁移、RBAC 权限码、Redis 降级、缓存与消息补偿。
+
+接口契约：`docs/api/openapi.yaml` 覆盖全部 54 个 Controller 操作；运行时也可通过 `/v3/api-docs` 和 `/swagger-ui.html` 查看 SpringDoc 自动生成文档。

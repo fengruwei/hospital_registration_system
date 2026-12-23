@@ -57,6 +57,8 @@ description: 在"医院挂号管理系统"中按四层架构生成新的业务�
 - RBAC 角色权限配置必须真正参与接口鉴权（角色 + 权限码双重校验），不能只做管理页面
 - Redis 缓存必须设置随机抖动 TTL、明确失效时机并在故障时降级查库；并发计数出现负数必须记录指标
 - 事务提交后的异步事件必须有立即重试和持久化补偿，禁止吞掉处理器异常
+- 跨线程异步任务必须通过 `TaskDecorator` 透传并恢复 MDC（traceId/spanId），否则异步日志无法关联原请求
+- 限流客户端 IP 只信任入口网关覆写后的 `X-Real-IP`/`X-Forwarded-For`；网关不得追加客户端可控的代理头，应用禁止直接信任请求头首段
 
 ## 5. 输出物
 - `XxxController.java`、`XxxApplicationService.java`、`Xxx.java`（领域实体）、`XxxRepository.java`（接口 + Impl）

@@ -1,5 +1,43 @@
 # 文档同步报告
 
+日期：2026-12-23
+
+## 上线前交付项补齐：契约、可观测性、告警、备份与发布流水线
+
+### 本次代码与配置变更
+
+- 文档口径：`00-项目整体方案.md` 的 FR-22 改为“就诊记录保存”；`01-竞品分析报告.md`、`03-核心架构图.md`、`08-架构设计说明书-第6章.md` 移除未实现的“扣诚信分/诚信约束”，统一为标记爽约和爽约记录
+- 前端补齐：`MyRegistration.vue` 增加“停诊取消(5)/爽约(6)”筛选项；`Message.vue` 增加“支付超时通知(5)/退款通知(6)”类型与标签
+- OpenAPI：静态契约从 39 个操作补全到 54 个操作，与全部 Controller 接口一一对应，新增登录/注册/个人信息、挂号支付/取消/查询/分页、排班列表/停诊、基础数据、消息、就诊分页和统计看板模型
+- 异步链路：`AsyncConfig` 新增 MDC `TaskDecorator`，将请求线程的 `traceId/spanId` 透传到消息事件线程池并在任务结束后恢复上下文
+- 限流安全：Nginx 以 `$remote_addr` 覆写 `X-Forwarded-For`，`ApiRateLimitFilter` 优先采用网关写入的 `X-Real-IP`，防止客户端伪造代理头绕过限流
+- 告警外发：`alertmanager-entrypoint.sh` 根据 `ALERT_WEBHOOK_URL` 渲染 Webhook 配置，未配置时保留默认 noop 接收器；Compose 挂载脚本和模板
+- 异地备份：`offsite-backup.sh` 支持 `OFFSITE_REMOTE` 和 `OFFSITE_RUN_ONCE`，可通过 `docker compose --profile offsite run` 做单次同步校验；Compose 增加 S3 path-style 开关
+- CD 与安全扫描：新增 `.github/workflows/deploy.yml`（仅 `main` 手动触发、GitHub Environment、required secrets 校验、SSH 发布和冒烟）；Maven 增加 `security` profile，新增 `.github/workflows/security.yml` 每周/手动执行 OWASP dependency-check
+- 测试补强：新增 `AsyncConfigTest`、`ScheduledTasksTest`、限流伪造头测试；Playwright E2E 从 4 条扩展到 7 条，覆盖已支付取消退款通知、停诊通知/筛选、统计看板
+- 运维文档：同步 `README.md`、`07-架构设计说明书-第5章.md`、`08-架构设计说明书-第6章.md`、部署/监控/恢复手册
+
+### 校验结果
+
+- `mvn verify`：9 个模块构建成功，共 140 个测试，134 个执行成功、0 失败，6 个 Testcontainers 用例因构建容器未挂载 Docker Socket 跳过；JaCoCo 核心层 60% 门禁全部通过
+- Testcontainers 真实执行（Docker Socket + `host.docker.internal` + API `1.44`）：6 个用例全部通过、0 跳过，Spring 上下文成功加载新增 `TaskDecorator` Bean
+- 前端 `npm run build` 通过；Playwright 本地 Edge 运行 7 条 E2E 全部通过（原 4 条 + 退款通知、停诊筛选、统计看板）
+- OpenAPI 契约核对：Controller 54 个操作，OpenAPI 54 个操作，缺失 0、多余 0；OpenAPI 与 4 个 GitHub Actions YAML 解析通过
+- 告警配置：Alertmanager 在 Webhook 模式和默认模式下 `amtool check-config` 均为 SUCCESS；Compose monitoring profile 下 Prometheus 抓取 `backend` 为 `up`，Alertmanager ready=200，Nginx 访问 `/actuator/prometheus` 返回 403，后端指标含 1656 条 `http_server_requests_seconds_bucket` 序列
+- 备份恢复：新快照 `hospital_prod-20261223-184150.sql.gz` 通过 gzip/SHA-256 校验；恢复到 `hospital_restore` 耗时 1.15 秒，得到 19 张表（18 张业务表 + Flyway 历史表），最新迁移为 V10，验收后已删除临时库
+- 异地备份：使用 rclone `local` 远端和现有备份卷验证单次同步成功，`.sql.gz` 与 `.sha256` 均被同步；S3 环境变量通过 `rclone config show s3` 验证可识别
+- 冒烟与容器：`docker compose up -d --build` 后主栈健康，`nginx -t` 通过，`scripts/smoke-test.sh` 通过；E2E 临时用户、排班、挂号、支付、消息和 Redis 缓存已清理
+- 安全扫描：Maven `security` profile 与 `dependency-check-maven 13.1.0` 已成功解析并启动 NVD 数据同步；无 `NVD_API_KEY` 时首轮需拉取约 45.3 万条 CVE，本次未等待全量下载完成，CI 工作流已预留 `NVD_API_KEY` secret
+- `check-layering.py` 检查 167 个 Java 文件通过；`git diff --check` 通过
+
+### 剩余外部阻塞
+
+- 云服务器真实公网部署仍缺少 SSH、域名和安全组凭据；本地已交付可手动触发的 `Deploy` 工作流和 `DEPLOYMENT_CHECKLIST.md`
+- 真实告警 Webhook 与 S3 对象存储凭据由部署者提供；当前已完成无凭据兼容模式和本地链路验证
+- 完整 NVD 首轮下载和后续每周扫描需在 GitHub Actions 配置 `NVD_API_KEY` 后执行
+
+---
+
 日期：2026-12-15
 
 ## 状态闭环、预约幂等、RBAC 权限码与运行韧性补齐

@@ -13,6 +13,8 @@
           <el-radio-button :value="2">已报到</el-radio-button>
           <el-radio-button :value="3">已完成</el-radio-button>
           <el-radio-button :value="4">已取消</el-radio-button>
+          <el-radio-button :value="5">停诊取消</el-radio-button>
+          <el-radio-button :value="6">爽约</el-radio-button>
         </el-radio-group>
       </div>
 

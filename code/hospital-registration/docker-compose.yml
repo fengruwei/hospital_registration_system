@@ -106,12 +106,15 @@ services:
         condition: service_started
     environment:
       OFFSITE_BUCKET: ${OFFSITE_BUCKET:-}
+      OFFSITE_REMOTE: ${OFFSITE_REMOTE:-s3}
+      OFFSITE_RUN_ONCE: ${OFFSITE_RUN_ONCE:-false}
       BACKUP_INTERVAL_SECONDS: ${BACKUP_INTERVAL_SECONDS:-21600}
       RCLONE_CONFIG_S3_TYPE: ${OFFSITE_STORAGE_TYPE:-s3}
       RCLONE_CONFIG_S3_PROVIDER: ${OFFSITE_STORAGE_PROVIDER:-Other}
       RCLONE_CONFIG_S3_ENDPOINT: ${OFFSITE_ENDPOINT:-}
       RCLONE_CONFIG_S3_ACCESS_KEY_ID: ${OFFSITE_ACCESS_KEY_ID:-}
       RCLONE_CONFIG_S3_SECRET_ACCESS_KEY: ${OFFSITE_SECRET_ACCESS_KEY:-}
+      RCLONE_CONFIG_S3_FORCE_PATH_STYLE: ${OFFSITE_FORCE_PATH_STYLE:-false}
     volumes:
       - ./scripts/offsite-backup.sh:/scripts/offsite-backup.sh:ro
       - mysql-backups:/backups:ro
@@ -138,9 +141,14 @@ services:
     image: prom/alertmanager:v0.27.0
     container_name: hospital-alertmanager
     profiles: ["monitoring"]
+    environment:
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
     volumes:
       - ./monitoring/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - ./monitoring/alertmanager-webhook.yml.template:/etc/alertmanager/alertmanager-webhook.yml.template:ro
+      - ./monitoring/alertmanager-entrypoint.sh:/scripts/alertmanager-entrypoint.sh:ro
       - alertmanager-data:/alertmanager
+    entrypoint: ["/bin/sh", "/scripts/alertmanager-entrypoint.sh"]
     expose:
       - "9093"
 

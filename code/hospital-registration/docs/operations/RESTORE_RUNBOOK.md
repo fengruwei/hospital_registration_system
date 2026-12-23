@@ -8,6 +8,17 @@
 - 本地 volume 默认保留 7 天，可通过 `BACKUP_RETENTION_DAYS` 调整
 - 可选启用 `offsite` profile，使用 rclone 同步至 S3 兼容对象存储
 
+## 异地备份校验
+
+在 `.env` 配置 `OFFSITE_BUCKET`、`OFFSITE_ENDPOINT`、`OFFSITE_ACCESS_KEY_ID`、`OFFSITE_SECRET_ACCESS_KEY` 后，执行一次同步并退出：
+
+```sh
+docker compose --profile offsite run --rm \
+  -e OFFSITE_RUN_ONCE=true offsite-backup
+```
+
+确认对象存储中存在最新 `.sql.gz` 与 `.sha256` 后，可在隔离环境下载快照并按下一节执行恢复演练。`OFFSITE_REMOTE` 默认为 `s3`，本地验证可临时覆盖为 `local` 或 MinIO/S3 兼容远端。
+
 ## 校验最新备份
 
 ```sh

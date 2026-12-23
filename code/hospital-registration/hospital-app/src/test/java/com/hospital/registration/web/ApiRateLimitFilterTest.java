@@ -11,6 +11,7 @@ import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
@@ -47,6 +48,36 @@ class ApiRateLimitFilterTest {
         }
 
         assertTrue(rejected);
+    }
+
+    @Test
+    @DisplayName("伪造 X-Forwarded-For 不能绕过基于 X-Real-IP 的限流")
+    void spoofedForwardedFor_doesNotBypassLimit() throws Exception {
+        StringRedisTemplate redisTemplate = mock(StringRedisTemplate.class);
+        @SuppressWarnings("unchecked")
+        ValueOperations<String, String> valueOperations = mock(ValueOperations.class);
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.increment(anyString()))
+                .thenThrow(new RedisConnectionFailureException("redis down"));
+
+        ApiRateLimitFilter filter =
+                new ApiRateLimitFilter(redisTemplate, new ObjectMapper());
+        ReflectionTestUtils.setField(filter, "enabled", true);
+        ReflectionTestUtils.setField(filter, "requestsPerSecond", 1);
+
+        MockHttpServletRequest first = request();
+        first.addHeader("X-Real-IP", "10.0.0.8");
+        first.addHeader("X-Forwarded-For", "198.51.100.1");
+        MockHttpServletResponse firstResponse = new MockHttpServletResponse();
+        filter.doFilter(first, firstResponse, new MockFilterChain());
+        assertEquals(200, firstResponse.getStatus());
+
+        MockHttpServletRequest second = request();
+        second.addHeader("X-Real-IP", "10.0.0.8");
+        second.addHeader("X-Forwarded-For", "198.51.100.2");
+        MockHttpServletResponse secondResponse = new MockHttpServletResponse();
+        filter.doFilter(second, secondResponse, new MockFilterChain());
+        assertEquals(429, secondResponse.getStatus());
     }
 
     private MockHttpServletRequest request() {
